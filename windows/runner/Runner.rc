@@ -89,7 +89,7 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "urbanowner1" "\0"
+            VALUE "CompanyName", "dev.pingr" "\0"
             VALUE "FileDescription", "pingr" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "pingr" "\0"
