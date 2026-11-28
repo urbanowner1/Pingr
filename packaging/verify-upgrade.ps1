@@ -1,11 +1,16 @@
 $ErrorActionPreference = 'Stop'
 $destination = Join-Path $env:RUNNER_TEMP 'Pingr-upgrade-check'
-$oldInstaller = Join-Path $env:RUNNER_TEMP 'Pingr-1.2.0-Setup.exe'
-Invoke-WebRequest 'https://github.com/urbanowner1/Pingr/releases/download/v1.2.0/Pingr-Setup.exe' -OutFile $oldInstaller
-$oldHash = (Get-FileHash $oldInstaller -Algorithm SHA256).Hash.ToLowerInvariant()
-if ($oldHash -ne '5760050e0e639910acd3329d8789fad8bfd97add46ddcb54f7997d3268eff708') {
-  throw 'Unexpected baseline installer'
+$oldInstaller = Join-Path $env:RUNNER_TEMP 'Pingr-baseline-Setup.exe'
+$release = Invoke-RestMethod 'https://api.github.com/repos/urbanowner1/Pingr/releases/latest' -Headers @{
+  Authorization = "Bearer $env:GH_TOKEN"
+  Accept = 'application/vnd.github+json'
 }
+$baselineVersion = $release.tag_name.TrimStart('v')
+$asset = $release.assets | Where-Object { $_.name -eq 'Pingr-Setup.exe' } | Select-Object -First 1
+if (!$asset -or !$asset.digest) { throw 'Baseline installer or its digest is missing' }
+Invoke-WebRequest $asset.browser_download_url -OutFile $oldInstaller
+$oldHash = (Get-FileHash $oldInstaller -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($oldHash -ne $asset.digest.Replace('sha256:', '')) { throw 'Unexpected baseline installer digest' }
 
 function Install-Pingr($Installer, $Directory = '') {
   $arguments = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-')
@@ -18,10 +23,11 @@ function Install-Pingr($Installer, $Directory = '') {
 Install-Pingr $oldInstaller $destination
 $exe = Join-Path $destination 'pingr.exe'
 if (!(Test-Path $exe)) { throw 'Baseline installation is missing' }
-if ((Get-Item $exe).VersionInfo.ProductVersion -notlike '1.2.0*') {
+if ((Get-Item $exe).VersionInfo.ProductVersion -notlike "$baselineVersion*") {
   throw 'Wrong baseline application version'
 }
-$beforeHash = (Get-FileHash $exe -Algorithm SHA256).Hash
+$payload = Join-Path $destination 'data\app.so'
+$beforeHash = (Get-FileHash $payload -Algorithm SHA256).Hash
 $dataRoot = Join-Path $env:APPDATA 'dev.pingr\pingr'
 New-Item $dataRoot -ItemType Directory -Force | Out-Null
 $canary = Join-Path $dataRoot 'upgrade-check.txt'
@@ -33,8 +39,8 @@ $expected = ($versionMatch.Matches[0].Groups[1].Value -split '\+')[0]
 if ((Get-Item $exe).VersionInfo.ProductVersion -notlike "$expected*") {
   throw 'Application executable was not updated'
 }
-if ((Get-FileHash $exe -Algorithm SHA256).Hash -eq $beforeHash) {
-  throw 'The old executable remains installed'
+if ((Get-FileHash $payload -Algorithm SHA256).Hash -eq $beforeHash) {
+  throw 'The old Flutter application remains installed'
 }
 $registry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Pingr.LocalMessenger_is1'
 if ($registry.DisplayVersion -ne $expected) { throw 'Uninstall entry version was not updated' }
@@ -47,4 +53,4 @@ if ([System.IO.File]::ReadAllText($canary) -ne 'existing local profile data') {
 $entries = @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' |
   Where-Object { $_.PSChildName -eq 'Pingr.LocalMessenger_is1' })
 if ($entries.Count -ne 1) { throw 'Duplicate application registration' }
-Write-Output "PASS: Updated 1.2.0 to $expected in the same folder; application data and one uninstall entry preserved."
+Write-Output "PASS: Updated $baselineVersion to $expected in the same folder; application data and one uninstall entry preserved."

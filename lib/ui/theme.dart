@@ -10,11 +10,16 @@ ThemeData pingrTheme(
   final seed = switch (a.palette) {
     'neon' => const Color(0xFFAD37E8),
     'mono' => const Color(0xFF777777),
+    'emerald' => const Color(0xFF087F68),
+    'rose' => const Color(0xFFC54470),
+    'amber' => const Color(0xFFB56814),
+    'lilac' => const Color(0xFF7960C9),
     _ => const Color(0xFF1A73E8),
   };
   var scheme = ColorScheme.fromSeed(
     seedColor: seed,
     brightness: brightness,
+    contrastLevel: a.contrast ? .5 : 0,
     dynamicSchemeVariant: a.palette == 'mono'
         ? DynamicSchemeVariant.monochrome
         : DynamicSchemeVariant.tonalSpot,
@@ -60,6 +65,15 @@ ThemeData pingrTheme(
       surfaceContainerHighest: const Color(0xFF252525),
     );
   }
+  if (a.contrast) {
+    scheme = scheme.copyWith(
+      onSurface: dark ? Colors.white : const Color(0xFF111827),
+      onSurfaceVariant: dark
+          ? const Color(0xFFCBD5E1)
+          : const Color(0xFF334155),
+      outlineVariant: dark ? const Color(0xFF607087) : const Color(0xFF93A1B5),
+    );
+  }
   final outline = OutlineInputBorder(
     borderRadius: BorderRadius.circular(14),
     borderSide: BorderSide(color: scheme.outlineVariant, width: .8),
@@ -72,6 +86,14 @@ ThemeData pingrTheme(
     scaffoldBackgroundColor: scheme.surface,
   );
   return base.copyWith(
+    pageTransitionsTheme: PageTransitionsTheme(
+      builders: {
+        for (final platform in TargetPlatform.values)
+          platform: a.animations
+              ? const CupertinoPageTransitionsBuilder()
+              : const _NoMotion(),
+      },
+    ),
     textTheme: base.textTheme.copyWith(
       headlineLarge: base.textTheme.headlineLarge?.copyWith(
         fontSize: 30,
@@ -109,7 +131,7 @@ ThemeData pingrTheme(
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
-      toolbarHeight: 76,
+      toolbarHeight: 70,
       titleTextStyle: TextStyle(
         fontFamily: 'Inter',
         fontSize: 19,
@@ -122,7 +144,8 @@ ThemeData pingrTheme(
     ),
     cardTheme: CardThemeData(
       margin: EdgeInsets.zero,
-      elevation: 0,
+      elevation: a.shadows ? 2 : 0,
+      shadowColor: Colors.black.withValues(alpha: .08),
       color: scheme.surfaceContainer,
       surfaceTintColor: Colors.transparent,
       clipBehavior: Clip.antiAlias,
@@ -209,4 +232,16 @@ ThemeData pingrTheme(
       thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
     ),
   );
+}
+
+class _NoMotion extends PageTransitionsBuilder {
+  const _NoMotion();
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) => child;
 }

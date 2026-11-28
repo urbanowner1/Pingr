@@ -15,3 +15,9 @@ android/app/.cxx/
 *.iml
 # Local backend test dependencies.
 backend/node_modules/
+
+# Local build configuration (contains per-deployment parameters).
+config/*.json
+!config/example.json
+
+__pycache__/

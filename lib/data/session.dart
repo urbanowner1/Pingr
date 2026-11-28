@@ -1,3 +1,5 @@
+import 'appearance.dart';
+export 'appearance.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'models.dart';
@@ -6,24 +8,6 @@ import 'chat_store.dart';
 import 'cloud_store.dart';
 import 'dart:io';
 import 'package:path/path.dart' as p;
-
-class Appearance {
-  String mode, palette;
-  double bubble, card, font;
-  Appearance(Map<String, dynamic> m)
-    : mode = m['mode'] ?? 'system',
-      palette = m['palette'] ?? 'sapphire',
-      bubble = (m['bubble'] ?? 20).toDouble(),
-      card = (m['card'] ?? 20).toDouble(),
-      font = (m['font'] ?? 16).toDouble();
-  Map<String, dynamic> json() => {
-    'mode': mode,
-    'palette': palette,
-    'bubble': bubble,
-    'card': card,
-    'font': font,
-  };
-}
 
 class Session extends ChangeNotifier {
   final Store localStore;
@@ -53,7 +37,8 @@ class Session extends ChangeNotifier {
   bool online(int? id) => store.isCloud
       ? store.peerOnline(id)
       : foreground && unlocked.containsKey(id);
-  String draft(int actor, int chat) => _drafts[(actor, chat)] ?? '';
+  String draft(int actor, int chat) =>
+      appearance.keepDrafts ? _drafts[(actor, chat)] ?? '' : '';
   bool typing(int? actor, int chat) => store.isCloud
       ? store.peerTyping(actor, chat)
       : foreground && _typing.containsKey((actor, chat));
@@ -63,7 +48,10 @@ class Session extends ChangeNotifier {
     if (value.isEmpty) {
       _drafts.remove(key);
     } else {
-      _drafts[key] = value;
+      if (appearance.keepDrafts)
+        _drafts[key] = value;
+      else
+        _drafts.remove(key);
       _typing[key] = Timer(const Duration(seconds: 5), () {
         _typing.remove(key);
         presence.value++;
@@ -83,10 +71,9 @@ class Session extends ChangeNotifier {
     appearance = next;
     if (store.isCloud) {
       _heartbeatTimer?.cancel();
-      _heartbeatTimer = Timer.periodic(
-        const Duration(seconds: 3),
-        (_) => pulse(),
-      );
+      _heartbeatTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+        if (foreground) pulse();
+      });
       unawaited(pulse());
     }
     notifyListeners();
@@ -94,6 +81,10 @@ class Session extends ChangeNotifier {
   }
 
   Future<void> lock() async {
+    final previousStore = store;
+    if (store.isCloud && cloudConfig != null) {
+      store = CloudStore(cloudConfig!, store.root);
+    }
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
     _cloudTypingChat = null;
@@ -109,7 +100,7 @@ class Session extends ChangeNotifier {
     appearance = Appearance({});
     notifyListeners();
     presence.value++;
-    await store.signOut();
+    await previousStore.signOut();
   }
 
   Future<void> pulse() async {
@@ -175,10 +166,24 @@ class Session extends ChangeNotifier {
   }
 
   void update() {
+    if (!appearance.keepDrafts)
+      _drafts.removeWhere((key, value) => key.$1 == active?.id);
     notifyListeners();
   }
 
-  Future<void> save() => store.savePreferences(active!.id, appearance.json());
+  Future<void> _preferencesWrite = Future.value();
+  Future<void> save() {
+    final actor = active?.id;
+    if (actor == null) return Future.value();
+    final target = store, value = appearance.json();
+    final next = _preferencesWrite.catchError((Object _) {}).then((_) async {
+      if (identical(store, target) && active?.id == actor) {
+        await target.savePreferences(actor, value);
+      }
+    });
+    _preferencesWrite = next;
+    return next;
+  }
 }
 
 class Scope extends InheritedNotifier<Session> {

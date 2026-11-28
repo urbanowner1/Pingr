@@ -1,3 +1,4 @@
-// Kept in sync with pubspec and installer by release_metadata_test.dart.
-const pingrVersion = '1.2.1';
-const pingrBuild = 6;
+// Visible version stays at 1.0.0 until the first public release.
+// The platform build number remains monotonic for Android updates.
+const pingrVersion = '1.0.0';
+const pingrBuild = 7;

@@ -11,6 +11,7 @@ import '../data/models.dart';
 import '../data/session.dart';
 import 'home.dart' show accounts;
 import 'shared.dart';
+import 'chat_surface.dart';
 
 class DialogScreen extends StatefulWidget {
   final Chat chat;
@@ -30,6 +31,29 @@ class DialogScreen extends StatefulWidget {
 
 class _DialogState extends State<DialogScreen> {
   Timer? polling;
+  double paneWidth = 600;
+  bool searching = false, showJump = false;
+  String messageQuery = '';
+  @override
+  void initState() {
+    super.initState();
+    focus.onKeyEvent = (node, event) {
+      if (ready &&
+          event is KeyDownEvent &&
+          event.logicalKey == LogicalKeyboardKey.enter &&
+          s.appearance.sendOnEnter &&
+          !HardwareKeyboard.instance.isShiftPressed) {
+        send();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    };
+    scroll.addListener(() {
+      final next = scroll.hasClients && scroll.offset > 240;
+      if (mounted && next != showJump) setState(() => showJump = next);
+    });
+  }
+
   bool pollingBusy = false, olderBusy = false, hasOlder = false;
   final input = TextEditingController(),
       focus = FocusNode(),
@@ -144,6 +168,8 @@ class _DialogState extends State<DialogScreen> {
         reply: reply?.id,
       );
       s.edit(actor, widget.chat.id, '');
+      if (Platform.isAndroid && s.appearance.haptics)
+        await HapticFeedback.lightImpact();
       if (!mounted) return;
       input.clear();
       setState(() {
@@ -155,7 +181,19 @@ class _DialogState extends State<DialogScreen> {
     } catch (e) {
       if (mounted) report(context, e);
     } finally {
-      if (mounted) setState(() => sending = false);
+      if (mounted) {
+        setState(() => sending = false);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+          final other = FocusManager.instance.primaryFocus;
+          if (other == null ||
+              other == focus ||
+              other.context?.findAncestorWidgetOfExactType<EditableText>() ==
+                  null) {
+            focus.requestFocus();
+          }
+        });
+      }
     }
   }
 
@@ -203,23 +241,25 @@ class _DialogState extends State<DialogScreen> {
 
   Future<void> viewFile(String relative) async {
     try {
-      final yes = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Открыть вложение?'),
-          content: Text(p.basename(relative)),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Отмена'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Открыть'),
-            ),
-          ],
-        ),
-      );
+      final yes = s.appearance.confirmFiles
+          ? await showDialog<bool>(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                title: const Text('Открыть вложение?'),
+                content: Text(p.basename(relative)),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx, false),
+                    child: const Text('Отмена'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(ctx, true),
+                    child: const Text('Открыть'),
+                  ),
+                ],
+              ),
+            )
+          : true;
       if (yes != true) return;
       final file = await s.store.attachment(relative);
       if (!mounted) return;
@@ -298,7 +338,7 @@ class _DialogState extends State<DialogScreen> {
     final a = s.appearance,
         scheme = Theme.of(context).colorScheme,
         mine = m.senderId == actor;
-    final fg = mine ? scheme.onPrimary : scheme.onSurface;
+    final fg = messageForeground(scheme, a, mine);
     final time = DateTime.fromMillisecondsSinceEpoch(m.timestamp);
     return Dismissible(
       key: ValueKey(m.id),
@@ -317,18 +357,17 @@ class _DialogState extends State<DialogScreen> {
           onLongPress: () => menu(m),
           onSecondaryTap: () => menu(m),
           child: Container(
-            margin: const EdgeInsets.symmetric(vertical: 4),
+            margin: EdgeInsets.symmetric(vertical: a.messageGap / 2),
             constraints: BoxConstraints(
-              maxWidth: MediaQuery.sizeOf(context).width.clamp(0, 760) * .79,
+              maxWidth: paneWidth.clamp(0, 920) * a.bubbleWidth,
             ),
-            padding: const EdgeInsets.fromLTRB(15, 11, 15, 7),
-            decoration: BoxDecoration(
-              color: mine ? scheme.primary : scheme.surfaceContainer,
-              borderRadius: BorderRadius.circular(a.bubble).copyWith(
-                bottomRight: mine ? const Radius.circular(4) : null,
-                bottomLeft: mine ? null : const Radius.circular(4),
-              ),
+            padding: EdgeInsets.fromLTRB(
+              a.messagePadding + 4,
+              a.messagePadding,
+              a.messagePadding + 4,
+              a.messagePadding - 3,
             ),
+            decoration: messageDecoration(scheme, a, mine),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               mainAxisSize: MainAxisSize.min,
@@ -353,7 +392,12 @@ class _DialogState extends State<DialogScreen> {
                     ),
                   ),
                 if (m.text.isNotEmpty)
-                  EmojiText(m.text, size: a.font, color: fg),
+                  EmojiText(
+                    m.text,
+                    size: a.font,
+                    color: fg,
+                    weight: a.boldMessages ? FontWeight.w600 : null,
+                  ),
                 if (m.mediaPath != null)
                   TextButton.icon(
                     onPressed: () => viewFile(m.mediaPath!),
@@ -378,32 +422,31 @@ class _DialogState extends State<DialogScreen> {
                         ),
                     ],
                   ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      MaterialLocalizations.of(context).formatTimeOfDay(
-                        TimeOfDay.fromDateTime(time),
-                        alwaysUse24HourFormat: true,
-                      ),
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: fg.withValues(alpha: .65),
-                      ),
-                    ),
-                    if (mine && !widget.chat.isSelf) ...[
-                      const SizedBox(width: 4),
-                      Icon(
-                        m.isRead
-                            ? CupertinoIcons.check_mark_circled
-                            : CupertinoIcons.checkmark,
-                        size: 12,
-                        color: fg,
-                        semanticLabel: m.isRead ? 'Прочитано' : 'Отправлено',
-                      ),
+                if (a.showTime || (a.showRead && mine && !widget.chat.isSelf))
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (a.showTime)
+                        Text(
+                          messageTime(time, a.clock24),
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: fg.withValues(alpha: .65),
+                          ),
+                        ),
+                      if (a.showRead && mine && !widget.chat.isSelf) ...[
+                        const SizedBox(width: 4),
+                        Icon(
+                          m.isRead
+                              ? CupertinoIcons.check_mark_circled
+                              : CupertinoIcons.checkmark,
+                          size: 12,
+                          color: fg,
+                          semanticLabel: m.isRead ? 'Прочитано' : 'Отправлено',
+                        ),
+                      ],
                     ],
-                  ],
-                ),
+                  ),
               ],
             ),
           ),
@@ -450,7 +493,7 @@ class _DialogState extends State<DialogScreen> {
         );
     return Column(
       children: [
-        if (firstOfDay)
+        if (firstOfDay && s.appearance.showDates)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 16),
             child: Text(
@@ -467,12 +510,135 @@ class _DialogState extends State<DialogScreen> {
     );
   }
 
+  Widget historyPane() => ChatBackdrop(
+    appearance: s.appearance,
+    child: LayoutBuilder(
+      builder: (context, box) {
+        paneWidth = box.maxWidth;
+        final needle = messageQuery.trim().toLowerCase();
+        final visible = needle.isEmpty
+            ? rows
+            : rows
+                  .where(
+                    (m) =>
+                        m.text.toLowerCase().contains(needle) ||
+                        (m.mediaPath ?? '').toLowerCase().contains(needle),
+                  )
+                  .toList();
+        if (loading) return const Center(child: CircularProgressIndicator());
+        if (error != null && rows.isEmpty)
+          return Center(
+            child: TextButton(
+              onPressed: reload,
+              child: const Text('Нет соединения. Повторить загрузку'),
+            ),
+          );
+        if (rows.isEmpty)
+          return EmptyState(
+            icon: widget.chat.isSelf
+                ? CupertinoIcons.bookmark
+                : CupertinoIcons.chat_bubble,
+            title: widget.chat.isSelf ? 'Ваше избранное' : 'Начните разговор',
+            detail: widget.chat.isSelf
+                ? 'Заметки, фрагменты кода и важные файлы всегда под рукой.'
+                : 'Напишите первое сообщение в этом диалоге.',
+          );
+        return Stack(
+          children: [
+            Column(
+              children: [
+                if (error != null)
+                  Material(
+                    color: Theme.of(context).colorScheme.errorContainer,
+                    child: ListTile(
+                      dense: true,
+                      title: const Text('Не удалось обновить сообщения'),
+                      trailing: TextButton(
+                        onPressed: reload,
+                        child: const Text('Повторить'),
+                      ),
+                    ),
+                  ),
+                if (needle.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      '${visible.length} совпадений в ${rows.length} загруженных сообщениях',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                Expanded(
+                  child: visible.isEmpty
+                      ? const EmptyState(
+                          icon: CupertinoIcons.search,
+                          title: 'Нет совпадений',
+                          detail: 'Попробуйте другое слово.',
+                        )
+                      : bounded(
+                          Scrollbar(
+                            controller: scroll,
+                            child: ListView.builder(
+                              keyboardDismissBehavior:
+                                  ScrollViewKeyboardDismissBehavior.onDrag,
+                              reverse: true,
+                              controller: scroll,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                                vertical: 14,
+                              ),
+                              itemCount:
+                                  visible.length +
+                                  (hasOlder && needle.isEmpty ? 1 : 0),
+                              itemBuilder: (_, i) => i < visible.length
+                                  ? needle.isEmpty
+                                        ? messageAt(i)
+                                        : bubble(visible[i])
+                                  : TextButton(
+                                      onPressed: olderBusy ? null : older,
+                                      child: Text(
+                                        olderBusy
+                                            ? 'Загрузка…'
+                                            : 'Загрузить предыдущие сообщения',
+                                      ),
+                                    ),
+                            ),
+                          ),
+                          width: 920,
+                        ),
+                ),
+              ],
+            ),
+            if (showJump)
+              Positioned(
+                right: 20,
+                bottom: 18,
+                child: FloatingActionButton.small(
+                  tooltip: 'К последним сообщениям',
+                  heroTag: null,
+                  onPressed: () => scroll.animateTo(
+                    0,
+                    duration: s.appearance.animations
+                        ? const Duration(milliseconds: 220)
+                        : Duration.zero,
+                    curve: Curves.easeOut,
+                  ),
+                  child: const Icon(CupertinoIcons.chevron_down, size: 20),
+                ),
+              ),
+          ],
+        );
+      },
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final c = widget.chat, scheme = Theme.of(context).colorScheme;
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.enter, control: true): send,
+        const SingleActivator(LogicalKeyboardKey.keyF, control: true): () =>
+            setState(() => searching = true),
       },
       child: Scaffold(
         appBar: pingrBar(
@@ -505,15 +671,24 @@ class _DialogState extends State<DialogScreen> {
                       builder: (_, __, ___) => Text(
                         c.isSelf
                             ? 'Личные заметки'
-                            : s.typing(c.peerId, c.id)
+                            : s.appearance.showUsername && widget.peer != null
+                            ? '@${widget.peer!.username}'
+                            : s.appearance.showTyping &&
+                                  s.typing(c.peerId, c.id)
                             ? 'Печатает…'
-                            : s.online(c.peerId)
-                            ? 'В сети'
-                            : 'Не в сети',
+                            : s.appearance.showPresence
+                            ? s.online(c.peerId)
+                                  ? 'В сети'
+                                  : 'Не в сети'
+                            : 'Личный диалог',
                         style: TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.w400,
-                          color: s.typing(c.peerId, c.id) || s.online(c.peerId)
+                          color:
+                              (s.appearance.showTyping &&
+                                      s.typing(c.peerId, c.id)) ||
+                                  (s.appearance.showPresence &&
+                                      s.online(c.peerId))
                               ? scheme.primary
                               : scheme.onSurfaceVariant,
                         ),
@@ -526,6 +701,14 @@ class _DialogState extends State<DialogScreen> {
           ),
           actions: [
             action(
+              'Поиск в диалоге',
+              CupertinoIcons.search,
+              () => setState(() {
+                searching = !searching;
+                messageQuery = '';
+              }),
+            ),
+            action(
               'Сменить профиль',
               CupertinoIcons.person_2,
               () => accounts(context),
@@ -536,56 +719,27 @@ class _DialogState extends State<DialogScreen> {
         body: SafeArea(
           child: Column(
             children: [
-              Expanded(
-                child: loading
-                    ? const Center(child: CircularProgressIndicator())
-                    : error != null
-                    ? Center(
-                        child: TextButton(
-                          onPressed: reload,
-                          child: const Text(
-                            'Нет соединения. Повторить загрузку',
-                          ),
-                        ),
-                      )
-                    : rows.isEmpty
-                    ? EmptyState(
-                        icon: c.isSelf
-                            ? CupertinoIcons.bookmark
-                            : CupertinoIcons.chat_bubble,
-                        title: c.isSelf ? 'Ваше избранное' : 'Начните разговор',
-                        detail: c.isSelf
-                            ? 'Сохраняйте здесь заметки, фрагменты кода и файлы.'
-                            : 'Напишите первое сообщение в этом диалоге.',
-                      )
-                    : bounded(
-                        Scrollbar(
-                          controller: scroll,
-                          child: ListView.builder(
-                            keyboardDismissBehavior:
-                                ScrollViewKeyboardDismissBehavior.onDrag,
-                            reverse: true,
-                            controller: scroll,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 22,
-                              vertical: 12,
-                            ),
-                            itemCount: rows.length + (hasOlder ? 1 : 0),
-                            itemBuilder: (_, i) => i < rows.length
-                                ? messageAt(i)
-                                : TextButton(
-                                    onPressed: olderBusy ? null : older,
-                                    child: Text(
-                                      olderBusy
-                                          ? 'Загрузка…'
-                                          : 'Загрузить предыдущие сообщения',
-                                    ),
-                                  ),
-                          ),
-                        ),
-                        width: 920,
+              if (searching)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 10, 18, 8),
+                  child: TextField(
+                    autofocus: true,
+                    onChanged: (v) => setState(() => messageQuery = v),
+                    decoration: InputDecoration(
+                      hintText: 'Поиск в загруженных сообщениях',
+                      prefixIcon: const Icon(CupertinoIcons.search, size: 17),
+                      suffixIcon: action(
+                        'Закрыть поиск',
+                        CupertinoIcons.xmark,
+                        () => setState(() {
+                          searching = false;
+                          messageQuery = '';
+                        }),
                       ),
-              ),
+                    ),
+                  ),
+                ),
+              Expanded(child: historyPane()),
               Container(
                 decoration: BoxDecoration(
                   color: scheme.surfaceContainer,
@@ -632,17 +786,28 @@ class _DialogState extends State<DialogScreen> {
                                 controller: input,
                                 focusNode: focus,
                                 enabled: !sending,
+                                autocorrect: s.appearance.spellCheck,
+                                enableSuggestions: s.appearance.spellCheck,
+                                keyboardType: TextInputType.multiline,
+                                textInputAction: s.appearance.sendOnEnter
+                                    ? TextInputAction.send
+                                    : TextInputAction.newline,
+                                onSubmitted: s.appearance.sendOnEnter
+                                    ? (_) => send()
+                                    : null,
                                 minLines: 1,
                                 maxLines: 5,
                                 onChanged: (value) =>
                                     s.edit(actor, c.id, value),
                                 decoration: InputDecoration(
                                   hintText: 'Написать сообщение',
-                                  suffixIcon: action(
-                                    'Эмодзи',
-                                    CupertinoIcons.smiley,
-                                    sending ? null : chooseEmoji,
-                                  ),
+                                  suffixIcon: !s.appearance.emojiButton
+                                      ? null
+                                      : action(
+                                          'Эмодзи',
+                                          CupertinoIcons.smiley,
+                                          sending ? null : chooseEmoji,
+                                        ),
                                 ),
                               ),
                             ),

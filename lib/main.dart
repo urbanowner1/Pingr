@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:window_manager/window_manager.dart';
 import 'data/session.dart';
@@ -26,6 +28,30 @@ Future<void> main() async {
         await windowManager.focus();
       },
     );
+  }
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks([
+      'Inter',
+    ], await rootBundle.loadString('assets/fonts/OFL.txt'));
+  });
+  if (defaultCloud.url.isEmpty || defaultCloud.publicKey.isEmpty) {
+    runApp(
+      const MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(
+          body: Center(
+            child: Padding(
+              padding: EdgeInsets.all(32),
+              child: Text(
+                'Эта сборка Pingr не настроена. Используйте готовый выпуск или задайте параметры сборки по инструкции проекта.',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    return;
   }
   final store = await Store.open();
   runApp(Pingr(session: Session.connected(store, defaultCloud)));
@@ -75,6 +101,16 @@ class _PingrState extends State<Pingr> with WidgetsBindingObserver {
             )),
             title: 'Pingr',
             debugShowCheckedModeBanner: false,
+            builder: (context, child) => TooltipVisibility(
+              visible: a.tooltips,
+              child: MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  disableAnimations:
+                      !a.animations || MediaQuery.of(context).disableAnimations,
+                ),
+                child: child!,
+              ),
+            ),
             locale: const Locale('ru'),
             supportedLocales: const [Locale('ru')],
             localizationsDelegates: GlobalMaterialLocalizations.delegates,

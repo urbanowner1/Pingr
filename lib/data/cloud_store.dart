@@ -158,7 +158,10 @@ class CloudStore extends ChatStore {
     String type = 'application/json',
     bool auth = true,
   }) async {
+    final epoch = _epoch;
     if (auth) await _ensureToken();
+    if (auth && epoch != _epoch)
+      throw const FormatException('Аккаунт уже изменился');
     try {
       final r = await transport(
         method,

@@ -21,6 +21,7 @@ const emojiAssets = {
 class EmojiText extends StatelessWidget {
   final String value;
   final double size;
+  final FontWeight? weight;
   final Color? color;
   final int? maxLines;
   final TextOverflow? overflow;
@@ -29,6 +30,7 @@ class EmojiText extends StatelessWidget {
     super.key,
     this.size = 16,
     this.color,
+    this.weight,
     this.maxLines,
     this.overflow,
   });
@@ -59,7 +61,7 @@ class EmojiText extends StatelessWidget {
       TextSpan(children: spans),
       maxLines: maxLines,
       overflow: overflow,
-      style: TextStyle(fontSize: size, color: color),
+      style: TextStyle(fontSize: size, color: color, fontWeight: weight),
     );
   }
 }
@@ -274,4 +276,11 @@ AppBar pingrBar(BuildContext context, {Widget? title, List<Widget>? actions}) {
           )
         : null,
   );
+}
+
+String messageTime(DateTime time, bool clock24) {
+  final minutes = time.minute.toString().padLeft(2, '0');
+  if (clock24) return '${time.hour.toString().padLeft(2, '0')}:$minutes';
+  final hour = time.hour % 12 == 0 ? 12 : time.hour % 12;
+  return '$hour:$minutes ${time.hour < 12 ? 'AM' : 'PM'}';
 }

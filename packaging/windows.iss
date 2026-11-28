@@ -1,4 +1,4 @@
-﻿#define PingrVersion "1.2.1"
+﻿#define PingrVersion "1.0.0"
 
 [Setup]
 AppId=Pingr.LocalMessenger

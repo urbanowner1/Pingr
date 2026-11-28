@@ -7,11 +7,21 @@ on:
       - 'assets/**'
       - 'test/**'
       - 'backend/**'
+      - 'scripts/**'
+      - 'config/example.json'
       - 'android/**'
       - 'pubspec.*'
       - 'packaging/**'
       - '.github/workflows/release.yml'
   workflow_dispatch:
+    inputs:
+      reset_first_release:
+        description: 'Approved one-time cleanup of old history parameters, releases, tags and runs'
+        type: boolean
+        default: false
+concurrency:
+  group: pingr-release-main
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
@@ -28,6 +38,11 @@ jobs:
         working-directory: backend
       - run: npm test
         working-directory: backend
+      - name: Verify history-redaction safeguards
+        run: |
+          python3 -m pip install --user git-filter-repo==2.47.0
+          python3 scripts/test_sanitize_history.py
+          python3 scripts/test_build_config.py
   windows:
     needs: backend
     runs-on: windows-2022
@@ -40,7 +55,12 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter analyze
-      - run: flutter build windows --release
+      - name: Prepare private build configuration
+        env:
+          PINGR_SUPABASE_URL: ${{ secrets.PINGR_SUPABASE_URL }}
+          PINGR_SUPABASE_PUBLIC_KEY: ${{ secrets.PINGR_SUPABASE_PUBLIC_KEY }}
+        run: python scripts/write_build_config.py
+      - run: flutter build windows --release --dart-define-from-file="$env:PINGR_BUILD_CONFIG"
       - name: Include Visual C++ runtime
         shell: pwsh
         run: |
@@ -55,6 +75,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath dist/Pingr-Windows.zip
       - name: Verify update over the previous release
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: ./packaging/verify-upgrade.ps1
       - uses: actions/upload-artifact@v4
@@ -85,7 +107,23 @@ jobs:
         run: |
           curl -fLsS https://raw.githubusercontent.com/flutter/flutter/3.32.8/engine/src/flutter/testing/android/native_activity/debug.keystore -o "$RUNNER_TEMP/pingr-debug.keystore"
           echo "PINGR_PROTOTYPE_KEYSTORE=$RUNNER_TEMP/pingr-debug.keystore" >> "$GITHUB_ENV"
-      - run: flutter build apk --release --target-platform android-arm64
+      - name: Prepare private build configuration
+        env:
+          PINGR_SUPABASE_URL: ${{ secrets.PINGR_SUPABASE_URL }}
+          PINGR_SUPABASE_PUBLIC_KEY: ${{ secrets.PINGR_SUPABASE_PUBLIC_KEY }}
+        run: python3 scripts/write_build_config.py
+      - name: Build Android with network retries
+        run: |
+          for attempt in 1 2 3; do
+            set +e
+            flutter build apk --release --target-platform android-arm64 --dart-define-from-file="$PINGR_BUILD_CONFIG" 2>&1 | tee "$RUNNER_TEMP/android-build.log"
+            build_result=${PIPESTATUS[0]}
+            set -e
+            if [ "$build_result" -eq 0 ]; then exit 0; fi
+            if ! grep -Eiq '429|network|Could not GET|connection.*(reset|timed out)' "$RUNNER_TEMP/android-build.log"; then exit "$build_result"; fi
+            if [ "$attempt" -eq 3 ]; then exit "$build_result"; fi
+            sleep "$((attempt * 20))"
+          done
       - name: Verify and package APK
         run: |
           mkdir -p dist
@@ -100,11 +138,12 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   publish:
-    if: contains(github.event.head_commit.message, '[release]')
+    if: contains(github.event.head_commit.message, '[release]') || github.event_name == 'workflow_dispatch'
     needs: [windows, android]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -112,13 +151,37 @@ jobs:
           pattern: Pingr-*
           path: dist
           merge-multiple: true
+      - name: Redact historical deployment parameters
+        if: contains(github.event.head_commit.message, '[reset-first-release]') || inputs.reset_first_release == true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PINGR_SUPABASE_URL: ${{ secrets.PINGR_SUPABASE_URL }}
+          PINGR_SUPABASE_PUBLIC_KEY: ${{ secrets.PINGR_SUPABASE_PUBLIC_KEY }}
+          PINGR_APPROVED_RESET: '1'
+        run: |
+          python3 -m pip install --user git-filter-repo==2.47.0
+          python3 scripts/sanitize_history.py
+      - name: Remove retired versions
+        if: contains(github.event.head_commit.message, '[reset-first-release]') || inputs.reset_first_release == true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PINGR_APPROVED_RESET: '1'
+        run: python3 scripts/reset_releases.py
       - name: Publish verified builds
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           release_version=$(grep '^version:' pubspec.yaml | tr -d ' ' | cut -d: -f2 | cut -d+ -f1)
+          release_commit="${PINGR_RELEASE_COMMIT:-$GITHUB_SHA}"
           if ! gh release view "v$release_version" >/dev/null 2>&1; then
-            gh release create "v$release_version" --draft --title "Pingr $release_version" --notes-file .github/release-notes.md --target "$GITHUB_SHA"
+            gh release create "v$release_version" --draft --title "Pingr $release_version" --notes-file .github/release-notes.md --target "$release_commit"
           fi
           gh release upload "v$release_version" dist/* --clobber
           gh release edit "v$release_version" --draft=false --latest
+      - name: Remove retired workflow runs and artifacts
+        if: contains(github.event.head_commit.message, '[reset-first-release]') || inputs.reset_first_release == true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PINGR_APPROVED_RESET: '1'
+          PINGR_CLEANUP_RUNS_ONLY: '1'
+        run: python3 scripts/reset_releases.py

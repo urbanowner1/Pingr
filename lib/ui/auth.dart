@@ -453,28 +453,68 @@ class _AuthState extends State<AuthScreen> {
                                               color: scheme.onSurfaceVariant,
                                             ),
                                           ),
-                                          const SizedBox(height: 48),
-                                          Row(
+                                          const SizedBox(height: 32),
+                                          Wrap(
+                                            spacing: 8,
+                                            runSpacing: 8,
                                             children: [
-                                              Container(
-                                                width: 7,
-                                                height: 7,
-                                                decoration: const BoxDecoration(
-                                                  color: Color(0xFF39BA89),
-                                                  shape: BoxShape.circle,
+                                              for (final feature in [
+                                                (
+                                                  CupertinoIcons.chat_bubble,
+                                                  'Личные чаты',
                                                 ),
-                                              ),
-                                              const SizedBox(width: 9),
-                                              Text(
-                                                Scope.of(context).store.isCloud
-                                                    ? 'Облачный режим'
-                                                    : 'Локальный режим',
-                                                style: TextStyle(
-                                                  fontSize: 12,
-                                                  color:
-                                                      scheme.onSurfaceVariant,
+                                                (
+                                                  CupertinoIcons.bookmark,
+                                                  'Избранное',
                                                 ),
-                                              ),
+                                                (CupertinoIcons.doc, 'Файлы'),
+                                              ])
+                                                Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 11,
+                                                        vertical: 9,
+                                                      ),
+                                                  decoration: BoxDecoration(
+                                                    color: scheme
+                                                        .surfaceContainer
+                                                        .withValues(alpha: .75),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          12,
+                                                        ),
+                                                    border: Border.all(
+                                                      color: scheme
+                                                          .outlineVariant
+                                                          .withValues(
+                                                            alpha: .7,
+                                                          ),
+                                                      width: .6,
+                                                    ),
+                                                  ),
+                                                  child: Row(
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    children: [
+                                                      Icon(
+                                                        feature.$1,
+                                                        size: 14,
+                                                        color: scheme.primary,
+                                                      ),
+                                                      const SizedBox(width: 6),
+                                                      Text(
+                                                        feature.$2,
+                                                        style: TextStyle(
+                                                          fontSize: 10,
+                                                          color: scheme
+                                                              .onSurfaceVariant,
+                                                          fontWeight:
+                                                              FontWeight.w500,
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
                                             ],
                                           ),
                                         ],

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../data/models.dart';
 import '../data/session.dart';
 import 'auth.dart';
@@ -65,7 +66,22 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeState extends State<HomeScreen> {
-  Timer? polling;
+  Timer? polling, searchDebounce;
+  final searchInput = TextEditingController(), searchFocus = FocusNode();
+  String filter = 'all';
+  List<Chat> get visibleChats => chats
+      .where(
+        (c) => filter == 'unread'
+            ? c.unread > 0
+            : filter == 'saved'
+            ? c.isSelf
+            : true,
+      )
+      .toList();
+  void settings() => Navigator.push(
+    context,
+    MaterialPageRoute(builder: (_) => const SettingsScreen()),
+  );
   bool pollingBusy = false;
   Chat? selected;
   String query = '';
@@ -102,6 +118,9 @@ class _HomeState extends State<HomeScreen> {
   @override
   void dispose() {
     polling?.cancel();
+    searchDebounce?.cancel();
+    searchInput.dispose();
+    searchFocus.dispose();
     super.dispose();
   }
 
@@ -216,7 +235,9 @@ class _HomeState extends State<HomeScreen> {
   Widget chatTile(Chat chat, Session session) {
     final scheme = Theme.of(context).colorScheme;
     final active = selected?.id == chat.id;
-    final typing = !chat.isSelf && session.typing(chat.peerId, chat.id);
+    final a = session.appearance;
+    final typing =
+        a.showTyping && !chat.isSelf && session.typing(chat.peerId, chat.id);
     return Padding(
       padding: const EdgeInsets.only(bottom: 5),
       child: Material(
@@ -230,15 +251,24 @@ class _HomeState extends State<HomeScreen> {
         child: InkWell(
           onTap: () => open(chat),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+            padding: EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: a.rowPadding,
+            ),
             child: Row(
               children: [
-                Avatar(
-                  saved: chat.isSelf,
-                  user: users[chat.peerId],
-                  online: !chat.isSelf && session.online(chat.peerId),
-                ),
-                const SizedBox(width: 13),
+                if (a.showAvatars) ...[
+                  Avatar(
+                    saved: chat.isSelf,
+                    user: users[chat.peerId],
+                    size: a.avatarSize,
+                    online:
+                        a.showPresence &&
+                        !chat.isSelf &&
+                        session.online(chat.peerId),
+                  ),
+                  const SizedBox(width: 13),
+                ],
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -262,7 +292,10 @@ class _HomeState extends State<HomeScreen> {
                               size: 13,
                               color: scheme.onSurfaceVariant,
                             ),
-                          if (!chat.isSelf && chat.unread > 0 && !active)
+                          if (a.showBadges &&
+                              !chat.isSelf &&
+                              chat.unread > 0 &&
+                              !active)
                             Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 6,
@@ -285,22 +318,23 @@ class _HomeState extends State<HomeScreen> {
                             ),
                         ],
                       ),
-                      const SizedBox(height: 6),
-                      EmojiText(
-                        typing
-                            ? 'Печатает…'
-                            : chat.preview.isEmpty
-                            ? (chat.isSelf
-                                  ? 'Заметки, код и файлы'
-                                  : 'Начните переписку')
-                            : chat.preview,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        size: 12,
-                        color: typing
-                            ? scheme.primary
-                            : scheme.onSurfaceVariant,
-                      ),
+                      if (a.showPreview) const SizedBox(height: 6),
+                      if (a.showPreview)
+                        EmojiText(
+                          typing
+                              ? 'Печатает…'
+                              : chat.preview.isEmpty
+                              ? (chat.isSelf
+                                    ? 'Заметки, код и файлы'
+                                    : 'Начните переписку')
+                              : chat.preview,
+                          maxLines: a.previewLines,
+                          overflow: TextOverflow.ellipsis,
+                          size: 12,
+                          color: typing
+                              ? scheme.primary
+                              : scheme.onSurfaceVariant,
+                        ),
                     ],
                   ),
                 ),
@@ -334,14 +368,7 @@ class _HomeState extends State<HomeScreen> {
                   ),
                 ),
                 const Spacer(),
-                action(
-                  'Настройки',
-                  CupertinoIcons.settings,
-                  () => Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const SettingsScreen()),
-                  ),
-                ),
+                action('Настройки', CupertinoIcons.settings, settings),
               ],
             ),
           ),
@@ -369,54 +396,109 @@ class _HomeState extends State<HomeScreen> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 18),
             child: TextField(
-              decoration: const InputDecoration(
+              key: const ValueKey('chat-search'),
+              autocorrect: false,
+              enableSuggestions: false,
+              controller: searchInput,
+              focusNode: searchFocus,
+              decoration: InputDecoration(
                 prefixIcon: Icon(CupertinoIcons.search, size: 18),
-                hintText: 'Поиск',
+                hintText: 'Поиск чатов и сообщений',
+                suffixIcon: query.isEmpty
+                    ? null
+                    : action('Очистить поиск', CupertinoIcons.xmark, () {
+                        searchInput.clear();
+                        setState(() => query = '');
+                        ++generation;
+                        refresh();
+                      }),
                 contentPadding: EdgeInsets.symmetric(
                   horizontal: 14,
                   vertical: 12,
                 ),
               ),
               onChanged: (value) {
-                query = value;
-                refresh();
+                setState(() => query = value);
+                ++generation;
+                searchDebounce?.cancel();
+                searchDebounce = Timer(
+                  const Duration(milliseconds: 250),
+                  refresh,
+                );
               },
             ),
           ),
-          const SizedBox(height: 14),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
+            child: Row(
+              children: [
+                for (final item in [
+                  ('all', 'Все'),
+                  ('unread', 'Новые'),
+                  ('saved', 'Заметки'),
+                ])
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      label: Text(
+                        item.$2,
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                      showCheckmark: false,
+                      selected: filter == item.$1,
+                      onSelected: (_) => setState(() => filter = item.$1),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+              ],
+            ),
+          ),
           Expanded(
             child: loading
                 ? const Center(child: CircularProgressIndicator())
-                : error != null
+                : error != null && chats.isEmpty
                 ? Center(
                     child: TextButton(
                       onPressed: refresh,
                       child: const Text('Повторить загрузку'),
                     ),
                   )
-                : chats.isEmpty
-                ? const EmptyState(
-                    icon: CupertinoIcons.search,
-                    title: 'Ничего не найдено',
-                    detail:
-                        'Попробуйте другое название или фрагмент сообщения.',
+                : visibleChats.isEmpty
+                ? EmptyState(
+                    icon: filter == 'unread'
+                        ? CupertinoIcons.check_mark_circled
+                        : CupertinoIcons.search,
+                    title: filter == 'unread' && query.isEmpty
+                        ? 'Всё прочитано'
+                        : 'Ничего не найдено',
+                    detail: filter == 'unread' && query.isEmpty
+                        ? 'Новые сообщения появятся здесь.'
+                        : 'Попробуйте другое название или слово из переписки.',
                   )
                 : ValueListenableBuilder<int>(
                     valueListenable: session.presence,
-                    builder: (_, __, ___) => ListView.builder(
-                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-                      itemCount: chats.length,
-                      itemBuilder: (_, i) => chatTile(chats[i], session),
+                    builder: (_, __, ___) => RefreshIndicator(
+                      onRefresh: refresh,
+                      child: ListView.builder(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+                        itemCount: visibleChats.length,
+                        itemBuilder: (_, i) =>
+                            chatTile(visibleChats[i], session),
+                      ),
                     ),
                   ),
           ),
           const Divider(),
-          if (session.store.isCloud)
+          if (session.store.isCloud &&
+              (session.appearance.showConnection || error != null))
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
               child: Text(
                 error == null
-                    ? 'Онлайн • обновление каждые 3 с'
+                    ? loading
+                          ? 'Подключение…'
+                          : 'Соединение установлено'
                     : 'Нет соединения с сервером',
                 style: TextStyle(
                   fontSize: 10,
@@ -482,52 +564,68 @@ class _HomeState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final session = Scope.of(context);
     final scheme = Theme.of(context).colorScheme;
-    return Scaffold(
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, box) {
-            final wide = box.maxWidth >= 860;
-            if (!wide) return chatList(session);
-            final saved = chats.where((chat) => chat.isSelf).firstOrNull;
-            return Padding(
-              padding: const EdgeInsets.all(14),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(session.appearance.card),
-                child: Row(
-                  children: [
-                    SizedBox(width: 330, child: chatList(session)),
-                    VerticalDivider(width: 1, color: scheme.outlineVariant),
-                    Expanded(
-                      child: selected == null
-                          ? EmptyState(
-                              icon: CupertinoIcons.chat_bubble_2,
-                              title: 'Выберите диалог',
-                              detail:
-                                  'Откройте «Избранное», чтобы сохранить заметку или файл.',
-                              child: saved == null
-                                  ? null
-                                  : FilledButton.tonalIcon(
-                                      onPressed: () => open(saved),
-                                      icon: const Icon(
-                                        CupertinoIcons.bookmark,
-                                        size: 17,
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyF, control: true): () =>
+            searchFocus.requestFocus(),
+        const SingleActivator(LogicalKeyboardKey.keyN, control: true): compose,
+        const SingleActivator(LogicalKeyboardKey.comma, control: true):
+            settings,
+        const SingleActivator(LogicalKeyboardKey.escape): () =>
+            setState(() => selected = null),
+      },
+      child: Scaffold(
+        body: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final wide = box.maxWidth >= 860;
+              if (!wide) return chatList(session);
+              final saved = chats.where((chat) => chat.isSelf).firstOrNull;
+              return Padding(
+                padding: const EdgeInsets.all(14),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(session.appearance.card),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: session.appearance.sidebarWidth
+                            .clamp(280, box.maxWidth * .45)
+                            .toDouble(),
+                        child: chatList(session),
+                      ),
+                      VerticalDivider(width: 1, color: scheme.outlineVariant),
+                      Expanded(
+                        child: selected == null
+                            ? EmptyState(
+                                icon: CupertinoIcons.chat_bubble_2,
+                                title: 'Выберите диалог',
+                                detail:
+                                    'Откройте «Избранное», чтобы сохранить заметку или файл.',
+                                child: saved == null
+                                    ? null
+                                    : FilledButton.tonalIcon(
+                                        onPressed: () => open(saved),
+                                        icon: const Icon(
+                                          CupertinoIcons.bookmark,
+                                          size: 17,
+                                        ),
+                                        label: const Text('Открыть Избранное'),
                                       ),
-                                      label: const Text('Открыть Избранное'),
-                                    ),
-                            )
-                          : DialogScreen(
-                              key: ValueKey(selected!.id),
-                              chat: selected!,
-                              peer: users[selected!.peerId],
-                              embedded: true,
-                              onChanged: refresh,
-                            ),
-                    ),
-                  ],
+                              )
+                            : DialogScreen(
+                                key: ValueKey(selected!.id),
+                                chat: selected!,
+                                peer: users[selected!.peerId],
+                                embedded: true,
+                                onChanged: refresh,
+                              ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
     );
