@@ -1,7 +1,7 @@
 name: pingr
-description: Автономный мессенджер для двух локальных профилей и личных заметок.
+description: Мессенджер с локальными профилями и облачным режимом Supabase.
 publish_to: none
-version: 1.1.1+4
+version: 1.2.0+5
 environment:
   sdk: '>=3.8.0 <4.0.0'
   flutter: '>=3.32.0'
@@ -29,6 +29,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - backend/migrations/001_pingr.sql
     - assets/emoji/
     - assets/fonts/OFL.txt
   fonts:

@@ -8,9 +8,10 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart' as mobile;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'models.dart';
+import 'chat_store.dart';
 import 'validation.dart';
 
-class Store {
+class Store extends ChatStore {
   final Database db;
   final Directory root;
   Store._(this.db, this.root);

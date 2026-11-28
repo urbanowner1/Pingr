@@ -6,6 +6,8 @@ on:
       - 'lib/**'
       - 'assets/**'
       - 'test/**'
+      - 'backend/**'
+      - 'android/**'
       - 'pubspec.*'
       - 'packaging/**'
       - '.github/workflows/release.yml'
@@ -13,7 +15,21 @@ on:
 permissions:
   contents: read
 jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci --ignore-scripts
+        working-directory: backend
+      - run: npm test
+        working-directory: backend
   windows:
+    needs: backend
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
@@ -45,6 +61,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   android:
+    needs: backend
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

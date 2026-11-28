@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../data/session.dart';
 import '../data/validation.dart';
 import 'shared.dart';
+import 'cloud_setup.dart';
 
 class AuthScreen extends StatefulWidget {
   final bool additional;
@@ -207,6 +208,39 @@ class _AuthState extends State<AuthScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (!widget.additional) ...[
+            Row(
+              children: [
+                Expanded(
+                  child: TextButton.icon(
+                    onPressed: busy || !Scope.of(context).store.isCloud
+                        ? null
+                        : () => Scope.of(context).useLocal(),
+                    icon: const Icon(
+                      CupertinoIcons.device_phone_portrait,
+                      size: 16,
+                    ),
+                    label: const Text('Локально'),
+                  ),
+                ),
+                Expanded(
+                  child: TextButton.icon(
+                    onPressed: busy
+                        ? null
+                        : () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const CloudSetupScreen(),
+                            ),
+                          ),
+                    icon: const Icon(CupertinoIcons.cloud, size: 16),
+                    label: const Text('Онлайн'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+          ],
           Text(
             register ? 'Создать профиль' : 'С возвращением',
             style: Theme.of(context).textTheme.headlineMedium,
@@ -215,6 +249,8 @@ class _AuthState extends State<AuthScreen> {
           Text(
             register
                 ? 'Выберите, как вас будут видеть в чатах.'
+                : Scope.of(context).store.isCloud
+                ? 'Войдите в облачный профиль Pingr.'
                 : 'Войдите в свой локальный профиль.',
             style: TextStyle(
               fontSize: 13,
@@ -370,7 +406,9 @@ class _AuthState extends State<AuthScreen> {
           ),
           const SizedBox(height: 16),
           Text(
-            'Данные профиля хранятся на этом устройстве.',
+            Scope.of(context).store.isCloud
+                ? 'Облачный режим • ${Uri.parse(Scope.of(context).cloudConfig!.url).host}'
+                : 'Данные профиля хранятся на этом устройстве.',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 11,
@@ -440,7 +478,9 @@ class _AuthState extends State<AuthScreen> {
                                           ),
                                           const SizedBox(height: 20),
                                           Text(
-                                            'Сообщения, заметки и файлы\nна вашем устройстве.',
+                                            Scope.of(context).store.isCloud
+                                                ? 'Общайтесь с друзьями\nмежду устройствами.'
+                                                : 'Сообщения, заметки и файлы\nна вашем устройстве.',
                                             style: TextStyle(
                                               fontSize: 21,
                                               height: 1.55,
@@ -461,7 +501,9 @@ class _AuthState extends State<AuthScreen> {
                                               ),
                                               const SizedBox(width: 9),
                                               Text(
-                                                'Локальный режим',
+                                                Scope.of(context).store.isCloud
+                                                    ? 'Облачный режим'
+                                                    : 'Локальный режим',
                                                 style: TextStyle(
                                                   fontSize: 12,
                                                   color:

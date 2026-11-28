@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import '../data/models.dart';
@@ -6,6 +7,7 @@ import 'auth.dart';
 import 'dialog.dart';
 import 'settings.dart';
 import 'shared.dart';
+import 'people_search.dart';
 
 Future<void> accounts(BuildContext context) async {
   final s = Scope.of(context);
@@ -26,11 +28,12 @@ Future<void> accounts(BuildContext context) async {
                   : null,
               onTap: () => Navigator.pop(ctx, u.id),
             ),
-          ListTile(
-            leading: const Icon(CupertinoIcons.person_add),
-            title: const Text('Войти в другой профиль'),
-            onTap: () => Navigator.pop(ctx, -1),
-          ),
+          if (!s.store.isCloud)
+            ListTile(
+              leading: const Icon(CupertinoIcons.person_add),
+              title: const Text('Войти в другой профиль'),
+              onTap: () => Navigator.pop(ctx, -1),
+            ),
           ListTile(
             leading: const Icon(CupertinoIcons.lock),
             title: const Text('Выйти из текущего профиля'),
@@ -42,7 +45,7 @@ Future<void> accounts(BuildContext context) async {
   );
   if (choice == null || !context.mounted) return;
   if (choice == -2) {
-    s.lock();
+    await s.lock();
     return;
   }
   if (choice == -1) {
@@ -62,6 +65,8 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeState extends State<HomeScreen> {
+  Timer? polling;
+  bool pollingBusy = false;
   Chat? selected;
   String query = '';
   int generation = 0;
@@ -76,7 +81,28 @@ class _HomeState extends State<HomeScreen> {
     if (!initialized) {
       initialized = true;
       refresh();
+      final session = Scope.of(context);
+      if (session.store.isCloud)
+        polling = Timer.periodic(const Duration(seconds: 3), (_) async {
+          if (pollingBusy ||
+              !mounted ||
+              !session.foreground ||
+              ModalRoute.of(context)?.isCurrent == false)
+            return;
+          pollingBusy = true;
+          try {
+            await refresh();
+          } finally {
+            pollingBusy = false;
+          }
+        });
     }
+  }
+
+  @override
+  void dispose() {
+    polling?.cancel();
+    super.dispose();
   }
 
   Future<void> refresh() async {
@@ -117,6 +143,25 @@ class _HomeState extends State<HomeScreen> {
 
   Future<void> compose() async {
     final s = Scope.of(context), user = s.active!;
+    if (s.store.isCloud) {
+      final chosen = await Navigator.push<User>(
+        context,
+        MaterialPageRoute(builder: (_) => const PeopleSearch()),
+      );
+      if (chosen == null || !mounted) return;
+      try {
+        users[chosen.id] = chosen;
+        final id = await s.store.direct(user.id, chosen.id);
+        await refresh();
+        final chat =
+            chats.where((c) => c.id == id).firstOrNull ??
+            (await s.store.chats(user.id, '')).firstWhere((c) => c.id == id);
+        if (mounted) await open(chat);
+      } catch (e) {
+        if (mounted) report(context, e);
+      }
+      return;
+    }
     final others = users.values.where((u) => u.id != user.id).toList();
     final chosen = await showModalBottomSheet<int>(
       context: context,
@@ -366,6 +411,19 @@ class _HomeState extends State<HomeScreen> {
                   ),
           ),
           const Divider(),
+          if (session.store.isCloud)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+              child: Text(
+                error == null
+                    ? 'Онлайн • обновление каждые 3 с'
+                    : 'Нет соединения с сервером',
+                style: TextStyle(
+                  fontSize: 10,
+                  color: error == null ? scheme.onSurfaceVariant : scheme.error,
+                ),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.all(12),
             child: Material(

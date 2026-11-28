@@ -5,6 +5,8 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:window_manager/window_manager.dart';
 import 'data/session.dart';
 import 'data/store.dart';
+import 'data/cloud_store.dart';
+import 'data/default_cloud.dart';
 import 'ui/auth.dart';
 import 'ui/home.dart';
 import 'ui/theme.dart';
@@ -26,7 +28,15 @@ Future<void> main() async {
       },
     );
   }
-  runApp(Pingr(session: Session(await Store.open())));
+  final store = await Store.open();
+  runApp(
+    Pingr(
+      session: Session(
+        store,
+        cloudConfig: await CloudConfig.load(store.root) ?? defaultCloud,
+      ),
+    ),
+  );
 }
 
 class Pingr extends StatefulWidget {
@@ -53,6 +63,7 @@ class _PingrState extends State<Pingr> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     widget.session.foreground = state == AppLifecycleState.resumed;
     widget.session.presence.value++;
+    widget.session.pulse();
   }
 
   @override
@@ -65,7 +76,11 @@ class _PingrState extends State<Pingr> with WidgetsBindingObserver {
 
         return DynamicColorBuilder(
           builder: (light, dark) => MaterialApp(
-            key: ValueKey(widget.session.active?.id),
+            key: ValueKey((
+              widget.session.store.isCloud,
+              widget.session.cloudConfig?.url,
+              widget.session.active?.id,
+            )),
             title: 'Pingr',
             debugShowCheckedModeBanner: false,
             locale: const Locale('ru'),

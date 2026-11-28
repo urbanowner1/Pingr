@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:async';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -28,6 +29,8 @@ class DialogScreen extends StatefulWidget {
 }
 
 class _DialogState extends State<DialogScreen> {
+  Timer? polling;
+  bool pollingBusy = false, olderBusy = false, hasOlder = false;
   final input = TextEditingController(),
       focus = FocusNode(),
       scroll = ScrollController();
@@ -47,11 +50,26 @@ class _DialogState extends State<DialogScreen> {
       actor = s.active!.id;
       input.text = s.draft(actor, widget.chat.id);
       reload();
+      if (s.store.isCloud)
+        polling = Timer.periodic(const Duration(seconds: 3), (_) async {
+          if (pollingBusy ||
+              !mounted ||
+              !s.foreground ||
+              ModalRoute.of(context)?.isCurrent == false)
+            return;
+          pollingBusy = true;
+          try {
+            await reload();
+          } finally {
+            pollingBusy = false;
+          }
+        });
     }
   }
 
   @override
   void dispose() {
+    polling?.cancel();
     input.dispose();
     focus.dispose();
     scroll.dispose();
@@ -63,7 +81,19 @@ class _DialogState extends State<DialogScreen> {
       final next = await s.store.messages(widget.chat.id, actor);
       if (mounted)
         setState(() {
-          rows = next;
+          if (s.store.pagedHistory &&
+              rows.isNotEmpty &&
+              next.isNotEmpty &&
+              next.any((m) => rows.any((old) => old.id == m.id))) {
+            final merged = {
+              for (final m in rows) m.id: m,
+              for (final m in next) m.id: m,
+            };
+            rows = merged.values.toList()..sort((a, b) => b.id.compareTo(a.id));
+          } else {
+            rows = next;
+            hasOlder = s.store.pagedHistory && next.length == 200;
+          }
           loading = false;
           error = null;
         });
@@ -74,6 +104,31 @@ class _DialogState extends State<DialogScreen> {
           error = e;
           loading = false;
         });
+    }
+  }
+
+  Future<void> older() async {
+    if (olderBusy || rows.isEmpty) return;
+    setState(() => olderBusy = true);
+    try {
+      final more = await s.store.olderMessages(
+        widget.chat.id,
+        actor,
+        rows.last.id,
+      );
+      if (mounted)
+        setState(() {
+          final merged = {
+            for (final m in rows) m.id: m,
+            for (final m in more) m.id: m,
+          };
+          rows = merged.values.toList()..sort((a, b) => b.id.compareTo(a.id));
+          hasOlder = more.length == 200;
+        });
+    } catch (e) {
+      if (mounted) report(context, e);
+    } finally {
+      if (mounted) setState(() => olderBusy = false);
     }
   }
 
@@ -148,9 +203,6 @@ class _DialogState extends State<DialogScreen> {
 
   Future<void> viewFile(String relative) async {
     try {
-      final file = File(p.join(s.store.root.path, relative));
-      if (!await file.exists()) throw const FormatException('Файл отсутствует');
-      if (!mounted) return;
       final yes = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -169,6 +221,8 @@ class _DialogState extends State<DialogScreen> {
         ),
       );
       if (yes != true) return;
+      final file = await s.store.attachment(relative);
+      if (!mounted) return;
       if (Platform.isWindows) {
         if (!await launchUrl(
           Uri.file(file.path, windows: true),
@@ -489,7 +543,9 @@ class _DialogState extends State<DialogScreen> {
                     ? Center(
                         child: TextButton(
                           onPressed: reload,
-                          child: const Text('Повторить загрузку'),
+                          child: const Text(
+                            'Нет соединения. Повторить загрузку',
+                          ),
                         ),
                       )
                     : rows.isEmpty
@@ -514,8 +570,17 @@ class _DialogState extends State<DialogScreen> {
                               horizontal: 22,
                               vertical: 12,
                             ),
-                            itemCount: rows.length,
-                            itemBuilder: (_, i) => messageAt(i),
+                            itemCount: rows.length + (hasOlder ? 1 : 0),
+                            itemBuilder: (_, i) => i < rows.length
+                                ? messageAt(i)
+                                : TextButton(
+                                    onPressed: olderBusy ? null : older,
+                                    child: Text(
+                                      olderBusy
+                                          ? 'Загрузка…'
+                                          : 'Загрузить предыдущие сообщения',
+                                    ),
+                                  ),
                           ),
                         ),
                         width: 920,

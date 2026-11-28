@@ -13,3 +13,5 @@ dist/
 android/.kotlin/
 android/app/.cxx/
 *.iml
+# Local backend test dependencies.
+backend/node_modules/
