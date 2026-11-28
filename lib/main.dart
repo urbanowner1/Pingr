@@ -34,6 +34,11 @@ Future<void> main() async {
       'Inter',
     ], await rootBundle.loadString('assets/fonts/OFL.txt'));
   });
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks([
+      'Microsoft Fluent Emoji',
+    ], await rootBundle.loadString('assets/emoji/LICENSE-fluent.txt'));
+  });
   if (defaultCloud.url.isEmpty || defaultCloud.publicKey.isEmpty) {
     runApp(
       const MaterialApp(

@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import '../data/models.dart';
+export 'emoji.dart';
 
 const colors = [
   Color(0xFF2368BC),
@@ -9,62 +10,6 @@ const colors = [
   Color(0xFFB65155),
   Color(0xFF936421),
 ];
-const emojiAssets = {
-  '😊': 'smile',
-  '😂': 'laugh',
-  '😍': 'love',
-  '😮': 'wow',
-  '😢': 'sad',
-  '❤️': 'heart',
-};
-
-class EmojiText extends StatelessWidget {
-  final String value;
-  final double size;
-  final FontWeight? weight;
-  final Color? color;
-  final int? maxLines;
-  final TextOverflow? overflow;
-  const EmojiText(
-    this.value, {
-    super.key,
-    this.size = 16,
-    this.color,
-    this.weight,
-    this.maxLines,
-    this.overflow,
-  });
-  @override
-  Widget build(BuildContext context) {
-    final spans = <InlineSpan>[];
-    var start = 0;
-    for (final m in RegExp(
-      emojiAssets.keys.map(RegExp.escape).join('|'),
-    ).allMatches(value)) {
-      if (start < m.start)
-        spans.add(TextSpan(text: value.substring(start, m.start)));
-      spans.add(
-        WidgetSpan(
-          alignment: PlaceholderAlignment.middle,
-          child: Image.asset(
-            'assets/emoji/${emojiAssets[m[0]]}.png',
-            width: size * 1.24,
-            height: size * 1.24,
-            semanticLabel: m[0],
-          ),
-        ),
-      );
-      start = m.end;
-    }
-    spans.add(TextSpan(text: value.substring(start)));
-    return Text.rich(
-      TextSpan(children: spans),
-      maxLines: maxLines,
-      overflow: overflow,
-      style: TextStyle(fontSize: size, color: color, fontWeight: weight),
-    );
-  }
-}
 
 class PingrMark extends StatelessWidget {
   final double size;

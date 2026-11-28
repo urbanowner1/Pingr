@@ -19,6 +19,12 @@ void main() {
       expect(a.mode, 'black');
       expect(a.wallpaper, 'glow');
       expect(a.showTime, isTrue);
+      expect(a.sendOnEnter, isTrue);
+      expect(Appearance({'sendOnEnter': false}).sendOnEnter, isTrue);
+      expect(
+        Appearance({'composerVersion': 1, 'sendOnEnter': false}).sendOnEnter,
+        isFalse,
+      );
       final bad = Appearance({
         'font': 'large',
         'bubble': 999,
@@ -46,7 +52,10 @@ void main() {
         preferenceSpecs.map((s) => s.key).toSet().length,
         preferenceSpecs.length,
       );
-      expect(json.keys.toSet(), preferenceSpecs.map((s) => s.key).toSet());
+      expect(
+        json.keys.where((k) => k != 'composerVersion').toSet(),
+        preferenceSpecs.map((s) => s.key).toSet(),
+      );
       expect(utf8.encode(jsonEncode(json)).length, lessThanOrEqualTo(2048));
       expect(Appearance(jsonDecode(jsonEncode(json))).json(), json);
     },

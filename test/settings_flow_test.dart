@@ -131,17 +131,7 @@ void main() {
       });
       await tester.pumpWidget(Pingr(session: session));
       await settleDb(tester);
-      await tester.tap(find.byTooltip('Настройки'));
-      await tester.pumpAndSettle();
-      final search = find.widgetWithText(TextField, 'Найти настройку');
-      await tester.enterText(search, 'Отправлять по Enter');
-      await tester.pumpAndSettle();
-      final control = find.byKey(const ValueKey('switch-sendOnEnter'));
-      await tester.ensureVisible(control);
-      await tester.tap(control);
-      await settleDb(tester);
-      await tester.tap(find.byTooltip('Назад'));
-      await tester.pumpAndSettle();
+      expect(session.appearance.sendOnEnter, isTrue);
       await tester.tap(find.text('Избранное'));
       await settleDb(tester);
       final composer = find.byType(TextField).last;

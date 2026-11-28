@@ -42,6 +42,8 @@ class _DialogState extends State<DialogScreen> {
           event is KeyDownEvent &&
           event.logicalKey == LogicalKeyboardKey.enter &&
           s.appearance.sendOnEnter &&
+          (input.value.composing.isCollapsed ||
+              !input.value.composing.isValid) &&
           !HardwareKeyboard.instance.isShiftPressed) {
         send();
         return KeyEventResult.handled;
@@ -201,21 +203,7 @@ class _DialogState extends State<DialogScreen> {
     final emoji = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Wrap(
-            children: [
-              for (final value in emojiAssets.keys)
-                IconButton(
-                  tooltip: value,
-                  onPressed: () => Navigator.pop(ctx, value),
-                  icon: EmojiText(value, size: 28),
-                ),
-            ],
-          ),
-        ),
-      ),
+      builder: (ctx) => const EmojiPicker(),
     );
     if (emoji == null || !mounted) return;
     final selection = input.selection;
@@ -294,7 +282,7 @@ class _DialogState extends State<DialogScreen> {
           children: [
             Wrap(
               children: [
-                for (final emoji in emojiAssets.keys)
+                for (final emoji in reactionEmojis)
                   IconButton(
                     tooltip: emoji,
                     onPressed: () => Navigator.pop(ctx, emoji),
@@ -334,7 +322,7 @@ class _DialogState extends State<DialogScreen> {
     }
   }
 
-  Widget bubble(Message m) {
+  Widget bubble(Message m, {bool tail = true}) {
     final a = s.appearance,
         scheme = Theme.of(context).colorScheme,
         mine = m.senderId == actor;
@@ -357,17 +345,18 @@ class _DialogState extends State<DialogScreen> {
           onLongPress: () => menu(m),
           onSecondaryTap: () => menu(m),
           child: Container(
+            key: ValueKey('bubble-${m.id}'),
             margin: EdgeInsets.symmetric(vertical: a.messageGap / 2),
             constraints: BoxConstraints(
-              maxWidth: paneWidth.clamp(0, 920) * a.bubbleWidth,
+              maxWidth: ((paneWidth - 20) * a.bubbleWidth).clamp(0, 640),
             ),
             padding: EdgeInsets.fromLTRB(
-              a.messagePadding + 4,
-              a.messagePadding,
-              a.messagePadding + 4,
+              a.messagePadding + (mine ? 3 : 10),
+              a.messagePadding - 2,
+              a.messagePadding + (mine ? 10 : 3),
               a.messagePadding - 3,
             ),
-            decoration: messageDecoration(scheme, a, mine),
+            decoration: messageDecoration(scheme, a, mine, tail: tail),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               mainAxisSize: MainAxisSize.min,
@@ -393,8 +382,10 @@ class _DialogState extends State<DialogScreen> {
                   ),
                 if (m.text.isNotEmpty)
                   EmojiText(
-                    m.text,
-                    size: a.font,
+                    visibleMessageText(m.text),
+                    size: emojiOnly(visibleMessageText(m.text))
+                        ? a.font * 2
+                        : a.font,
                     color: fg,
                     weight: a.boldMessages ? FontWeight.w600 : null,
                   ),
@@ -423,29 +414,34 @@ class _DialogState extends State<DialogScreen> {
                     ],
                   ),
                 if (a.showTime || (a.showRead && mine && !widget.chat.isSelf))
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (a.showTime)
-                        Text(
-                          messageTime(time, a.clock24),
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: fg.withValues(alpha: .65),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (a.showTime)
+                          Text(
+                            messageTime(time, a.clock24),
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: fg.withValues(alpha: .65),
+                            ),
                           ),
-                        ),
-                      if (a.showRead && mine && !widget.chat.isSelf) ...[
-                        const SizedBox(width: 4),
-                        Icon(
-                          m.isRead
-                              ? CupertinoIcons.check_mark_circled
-                              : CupertinoIcons.checkmark,
-                          size: 12,
-                          color: fg,
-                          semanticLabel: m.isRead ? 'Прочитано' : 'Отправлено',
-                        ),
+                        if (a.showRead && mine && !widget.chat.isSelf) ...[
+                          const SizedBox(width: 4),
+                          Icon(
+                            m.isRead
+                                ? CupertinoIcons.check_mark_circled
+                                : CupertinoIcons.checkmark,
+                            size: 12,
+                            color: fg,
+                            semanticLabel: m.isRead
+                                ? 'Прочитано'
+                                : 'Отправлено',
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
               ],
             ),
@@ -505,7 +501,17 @@ class _DialogState extends State<DialogScreen> {
               ),
             ),
           ),
-        bubble(m),
+        bubble(
+          m,
+          tail:
+              i == 0 ||
+              rows[i - 1].senderId != m.senderId ||
+              rows[i - 1].timestamp - m.timestamp > 120000 ||
+              !DateUtils.isSameDay(
+                date,
+                DateTime.fromMillisecondsSinceEpoch(rows[i - 1].timestamp),
+              ),
+        ),
       ],
     );
   }
@@ -574,36 +580,33 @@ class _DialogState extends State<DialogScreen> {
                           title: 'Нет совпадений',
                           detail: 'Попробуйте другое слово.',
                         )
-                      : bounded(
-                          Scrollbar(
+                      : Scrollbar(
+                          controller: scroll,
+                          child: ListView.builder(
+                            keyboardDismissBehavior:
+                                ScrollViewKeyboardDismissBehavior.onDrag,
+                            reverse: true,
                             controller: scroll,
-                            child: ListView.builder(
-                              keyboardDismissBehavior:
-                                  ScrollViewKeyboardDismissBehavior.onDrag,
-                              reverse: true,
-                              controller: scroll,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 20,
-                                vertical: 14,
-                              ),
-                              itemCount:
-                                  visible.length +
-                                  (hasOlder && needle.isEmpty ? 1 : 0),
-                              itemBuilder: (_, i) => i < visible.length
-                                  ? needle.isEmpty
-                                        ? messageAt(i)
-                                        : bubble(visible[i])
-                                  : TextButton(
-                                      onPressed: olderBusy ? null : older,
-                                      child: Text(
-                                        olderBusy
-                                            ? 'Загрузка…'
-                                            : 'Загрузить предыдущие сообщения',
-                                      ),
-                                    ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 14,
                             ),
+                            itemCount:
+                                visible.length +
+                                (hasOlder && needle.isEmpty ? 1 : 0),
+                            itemBuilder: (_, i) => i < visible.length
+                                ? needle.isEmpty
+                                      ? messageAt(i)
+                                      : bubble(visible[i])
+                                : TextButton(
+                                    onPressed: olderBusy ? null : older,
+                                    child: Text(
+                                      olderBusy
+                                          ? 'Загрузка…'
+                                          : 'Загрузить предыдущие сообщения',
+                                    ),
+                                  ),
                           ),
-                          width: 920,
                         ),
                 ),
               ],
@@ -747,110 +750,111 @@ class _DialogState extends State<DialogScreen> {
                     top: BorderSide(color: scheme.outlineVariant, width: .5),
                   ),
                 ),
-                child: bounded(
-                  Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (reply != null)
-                        contextStrip(
-                          CupertinoIcons.reply,
-                          reply!.text.isEmpty ? 'Вложение' : reply!.text,
-                          'Убрать цитату',
-                          sending ? null : () => setState(() => reply = null),
-                        ),
-                      if (attachment != null)
-                        contextStrip(
-                          CupertinoIcons.doc,
-                          p.basename(attachment!),
-                          'Убрать файл',
-                          sending
-                              ? null
-                              : () => setState(() => attachment = null),
-                        ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(10, 12, 14, 14),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 4),
-                              child: action(
-                                'Прикрепить файл',
-                                CupertinoIcons.paperclip,
-                                sending ? null : pick,
-                              ),
-                            ),
-                            const SizedBox(width: 3),
-                            Expanded(
-                              child: TextField(
-                                controller: input,
-                                focusNode: focus,
-                                enabled: !sending,
-                                autocorrect: s.appearance.spellCheck,
-                                enableSuggestions: s.appearance.spellCheck,
-                                keyboardType: TextInputType.multiline,
-                                textInputAction: s.appearance.sendOnEnter
-                                    ? TextInputAction.send
-                                    : TextInputAction.newline,
-                                onSubmitted: s.appearance.sendOnEnter
-                                    ? (_) => send()
-                                    : null,
-                                minLines: 1,
-                                maxLines: 5,
-                                onChanged: (value) =>
-                                    s.edit(actor, c.id, value),
-                                decoration: InputDecoration(
-                                  hintText: 'Написать сообщение',
-                                  suffixIcon: !s.appearance.emojiButton
-                                      ? null
-                                      : action(
-                                          'Эмодзи',
-                                          CupertinoIcons.smiley,
-                                          sending ? null : chooseEmoji,
-                                        ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 3),
-                              child: ValueListenableBuilder<TextEditingValue>(
-                                valueListenable: input,
-                                builder: (_, value, __) => IconButton.filled(
-                                  tooltip: 'Отправить',
-                                  onPressed:
-                                      sending ||
-                                          (value.text.trim().isEmpty &&
-                                              attachment == null)
-                                      ? null
-                                      : send,
-                                  style: IconButton.styleFrom(
-                                    minimumSize: const Size(44, 44),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(14),
-                                    ),
-                                  ),
-                                  icon: sending
-                                      ? const SizedBox(
-                                          width: 18,
-                                          height: 18,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                          ),
-                                        )
-                                      : const Icon(
-                                          CupertinoIcons.paperplane,
-                                          size: 20,
-                                        ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (reply != null)
+                      contextStrip(
+                        CupertinoIcons.reply,
+                        reply!.text.isEmpty ? 'Вложение' : reply!.text,
+                        'Убрать цитату',
+                        sending ? null : () => setState(() => reply = null),
                       ),
-                    ],
-                  ),
-                  width: 940,
+                    if (attachment != null)
+                      contextStrip(
+                        CupertinoIcons.doc,
+                        p.basename(attachment!),
+                        'Убрать файл',
+                        sending
+                            ? null
+                            : () => setState(() => attachment = null),
+                      ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(6, 10, 10, 10),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: action(
+                              'Прикрепить файл',
+                              CupertinoIcons.paperclip,
+                              sending ? null : pick,
+                            ),
+                          ),
+                          const SizedBox(width: 3),
+                          Expanded(
+                            child: TextField(
+                              controller: input,
+                              focusNode: focus,
+                              enabled: !sending,
+                              autocorrect: s.appearance.spellCheck,
+                              enableSuggestions: s.appearance.spellCheck,
+                              keyboardType: TextInputType.multiline,
+                              textInputAction: s.appearance.sendOnEnter
+                                  ? TextInputAction.send
+                                  : TextInputAction.newline,
+                              onSubmitted: s.appearance.sendOnEnter
+                                  ? (_) => send()
+                                  : null,
+                              minLines: 1,
+                              maxLines: 5,
+                              onChanged: (value) => s.edit(actor, c.id, value),
+                              decoration: InputDecoration(
+                                hintText: 'Сообщение',
+                                isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 12,
+                                ),
+                                suffixIcon: !s.appearance.emojiButton
+                                    ? null
+                                    : action(
+                                        'Эмодзи',
+                                        CupertinoIcons.smiley,
+                                        sending ? null : chooseEmoji,
+                                      ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 3),
+                            child: ValueListenableBuilder<TextEditingValue>(
+                              valueListenable: input,
+                              builder: (_, value, __) => IconButton.filled(
+                                tooltip: 'Отправить',
+                                onPressed:
+                                    sending ||
+                                        (value.text.trim().isEmpty &&
+                                            attachment == null)
+                                    ? null
+                                    : send,
+                                style: IconButton.styleFrom(
+                                  minimumSize: const Size(44, 44),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                ),
+                                icon: sending
+                                    ? const SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(
+                                        CupertinoIcons.paperplane,
+                                        size: 20,
+                                      ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],

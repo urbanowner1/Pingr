@@ -175,9 +175,13 @@ jobs:
           release_commit="${PINGR_RELEASE_COMMIT:-$GITHUB_SHA}"
           if ! gh release view "v$release_version" >/dev/null 2>&1; then
             gh release create "v$release_version" --draft --title "Pingr $release_version" --notes-file .github/release-notes.md --target "$release_commit"
+          else
+            # A prototype refresh keeps its visible version but must link its
+            # source archive to the exact revision that produced these files.
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/v$release_version" -f sha="$release_commit" -F force=true >/dev/null
           fi
           gh release upload "v$release_version" dist/* --clobber
-          gh release edit "v$release_version" --draft=false --latest
+          gh release edit "v$release_version" --draft=false --latest --target "$release_commit" --notes-file .github/release-notes.md
       - name: Remove retired workflow runs and artifacts
         if: contains(github.event.head_commit.message, '[reset-first-release]') || inputs.reset_first_release == true
         env:

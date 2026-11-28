@@ -62,7 +62,7 @@ class Appearance {
       card = _number(m, 'card', 22, 4, 28),
       font = _number(m, 'font', 16, 12, 26),
       messagePadding = _number(m, 'messagePadding', 11, 8, 20),
-      messageGap = _number(m, 'messageGap', 8, 2, 20),
+      messageGap = _number(m, 'messageGap', 6, 2, 20),
       bubbleWidth = _number(m, 'bubbleWidth', .79, .55, .9),
       avatarSize = _number(m, 'avatarSize', 46, 32, 60),
       sidebarWidth = _number(m, 'sidebarWidth', 350, 280, 420),
@@ -77,7 +77,9 @@ class Appearance {
       showBadges = _flag(m, 'showBadges', true),
       showPresence = _flag(m, 'showPresence', true),
       showTyping = _flag(m, 'showTyping', true),
-      sendOnEnter = _flag(m, 'sendOnEnter', false),
+      sendOnEnter = m['composerVersion'] == 1
+          ? _flag(m, 'sendOnEnter', true)
+          : true,
       spellCheck = _flag(m, 'spellCheck', true),
       confirmFiles = _flag(m, 'confirmFiles', true),
       keepDrafts = _flag(m, 'keepDrafts', true),
@@ -141,6 +143,7 @@ class Appearance {
     'showPresence': showPresence,
     'showTyping': showTyping,
     'sendOnEnter': sendOnEnter,
+    'composerVersion': 1,
     'spellCheck': spellCheck,
     'confirmFiles': confirmFiles,
     'keepDrafts': keepDrafts,

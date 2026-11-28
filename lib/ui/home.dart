@@ -582,9 +582,9 @@ class _HomeState extends State<HomeScreen> {
               if (!wide) return chatList(session);
               final saved = chats.where((chat) => chat.isSelf).firstOrNull;
               return Padding(
-                padding: const EdgeInsets.all(14),
+                padding: EdgeInsets.zero,
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(session.appearance.card),
+                  borderRadius: BorderRadius.zero,
                   child: Row(
                     children: [
                       SizedBox(
