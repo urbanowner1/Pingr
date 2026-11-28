@@ -30,6 +30,14 @@ class Session extends ChangeNotifier {
   ChatStore store;
   CloudConfig? cloudConfig;
   Session(this.localStore, {this.cloudConfig}) : store = localStore;
+  Session.connected(this.localStore, CloudConfig config)
+    : cloudConfig = config,
+      store = CloudStore(
+        config,
+        Directory(
+          p.join(localStore.root.path, 'cloud', Uri.parse(config.url).host),
+        ),
+      );
   Timer? _heartbeatTimer;
   bool _heartbeatBusy = false;
   bool _disposed = false;

@@ -1,3 +1,4 @@
+import 'package:pingr/app_info.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -39,7 +40,7 @@ void main() {
   );
 
   testWidgets(
-    'Cloud setup keeps a privileged key off the network and shows the error',
+    'Connected startup has no mode selector and shows the installed version',
     (tester) async {
       tester.view.physicalSize = const Size(360, 800);
       tester.view.devicePixelRatio = 1;
@@ -51,36 +52,28 @@ void main() {
       late Store local;
       await tester.runAsync(() async {
         sqfliteFfiInit();
-        root = await Directory.systemTemp.createTemp('pingr-cloud-setup-');
+        root = await Directory.systemTemp.createTemp('pingr-connected-');
         local = await Store.initialize(databaseFactoryFfi, root);
       });
-      final session = Session(local, cloudConfig: config);
+      final session = Session.connected(local, config);
       addTearDown(() async {
         session.dispose();
         await local.db.close();
         await root.delete(recursive: true);
       });
+      expect(session.store, isA<CloudStore>());
+      expect(session.cloudConfig!.url, config.url);
+      expect(session.active, isNull);
       await tester.pumpWidget(Pingr(session: session));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Онлайн'));
+      expect(find.text('Локально'), findsNothing);
+      expect(find.text('Онлайн'), findsNothing);
+      expect(find.textContaining('supabase.co'), findsNothing);
+      expect(find.text('Pingr $pingrVersion'), findsOneWidget);
+      expect(find.byType(TextFormField), findsNWidgets(2));
+      await tester.tap(find.text('Регистрация'));
       await tester.pumpAndSettle();
-      expect(find.text('Подключить облако'), findsOneWidget);
-      final fields = find.byType(TextField);
-      expect(
-        tester.widget<TextField>(fields.first).controller!.text,
-        config.url,
-      );
-      await tester.ensureVisible(fields.last);
-      await tester.enterText(fields.last, 'sb_secret_do_not_send');
-      final connect = find.text('Проверить и подключить');
-      await tester.ensureVisible(connect);
-      await tester.tap(connect);
-      await tester.pumpAndSettle();
-      expect(
-        find.textContaining('Secret и service_role запрещены'),
-        findsOneWidget,
-      );
-      expect(session.store.isCloud, isFalse);
+      expect(find.byType(TextFormField), findsNWidgets(4));
       expect(tester.takeException(), isNull);
     },
   );

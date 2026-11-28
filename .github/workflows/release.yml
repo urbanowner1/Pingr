@@ -54,6 +54,9 @@ jobs:
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" packaging/windows.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath dist/Pingr-Windows.zip
+      - name: Verify update over the previous release
+        shell: pwsh
+        run: ./packaging/verify-upgrade.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: Pingr-Windows

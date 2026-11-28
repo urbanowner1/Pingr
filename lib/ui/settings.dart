@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import '../data/session.dart';
 import 'shared.dart';
+import '../app_info.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -83,6 +84,14 @@ class SettingsScreen extends StatelessWidget {
                   context,
                   MaterialPageRoute(builder: (_) => const AppearanceScreen()),
                 ),
+              ),
+            ),
+            const SizedBox(height: 24),
+            Card(
+              child: ListTile(
+                leading: const Icon(CupertinoIcons.info_circle),
+                title: const Text('Версия Pingr'),
+                subtitle: const Text('$pingrVersion · сборка $pingrBuild'),
               ),
             ),
           ],

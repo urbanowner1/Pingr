@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../data/session.dart';
 import '../data/validation.dart';
 import 'shared.dart';
-import 'cloud_setup.dart';
+import '../app_info.dart';
 
 class AuthScreen extends StatefulWidget {
   final bool additional;
@@ -208,39 +208,6 @@ class _AuthState extends State<AuthScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (!widget.additional) ...[
-            Row(
-              children: [
-                Expanded(
-                  child: TextButton.icon(
-                    onPressed: busy || !Scope.of(context).store.isCloud
-                        ? null
-                        : () => Scope.of(context).useLocal(),
-                    icon: const Icon(
-                      CupertinoIcons.device_phone_portrait,
-                      size: 16,
-                    ),
-                    label: const Text('Локально'),
-                  ),
-                ),
-                Expanded(
-                  child: TextButton.icon(
-                    onPressed: busy
-                        ? null
-                        : () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => const CloudSetupScreen(),
-                            ),
-                          ),
-                    icon: const Icon(CupertinoIcons.cloud, size: 16),
-                    label: const Text('Онлайн'),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-          ],
           Text(
             register ? 'Создать профиль' : 'С возвращением',
             style: Theme.of(context).textTheme.headlineMedium,
@@ -250,7 +217,7 @@ class _AuthState extends State<AuthScreen> {
             register
                 ? 'Выберите, как вас будут видеть в чатах.'
                 : Scope.of(context).store.isCloud
-                ? 'Войдите в облачный профиль Pingr.'
+                ? 'Войдите в свой аккаунт Pingr.'
                 : 'Войдите в свой локальный профиль.',
             style: TextStyle(
               fontSize: 13,
@@ -406,9 +373,7 @@ class _AuthState extends State<AuthScreen> {
           ),
           const SizedBox(height: 16),
           Text(
-            Scope.of(context).store.isCloud
-                ? 'Облачный режим • ${Uri.parse(Scope.of(context).cloudConfig!.url).host}'
-                : 'Данные профиля хранятся на этом устройстве.',
+            'Pingr $pingrVersion',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 11,

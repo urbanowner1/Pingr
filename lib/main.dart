@@ -5,7 +5,6 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:window_manager/window_manager.dart';
 import 'data/session.dart';
 import 'data/store.dart';
-import 'data/cloud_store.dart';
 import 'data/default_cloud.dart';
 import 'ui/auth.dart';
 import 'ui/home.dart';
@@ -29,14 +28,7 @@ Future<void> main() async {
     );
   }
   final store = await Store.open();
-  runApp(
-    Pingr(
-      session: Session(
-        store,
-        cloudConfig: await CloudConfig.load(store.root) ?? defaultCloud,
-      ),
-    ),
-  );
+  runApp(Pingr(session: Session.connected(store, defaultCloud)));
 }
 
 class Pingr extends StatefulWidget {
