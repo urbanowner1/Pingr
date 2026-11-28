@@ -62,6 +62,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeState extends State<HomeScreen> {
+  Chat? selected;
   String query = '';
   int generation = 0;
   List<Chat> chats = [];
@@ -101,9 +102,15 @@ class _HomeState extends State<HomeScreen> {
   }
 
   Future<void> open(Chat chat) async {
+    if (MediaQuery.sizeOf(context).width >= 860) {
+      setState(() => selected = chat);
+      return;
+    }
     await Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => DialogScreen(chat: chat)),
+      MaterialPageRoute(
+        builder: (_) => DialogScreen(chat: chat, peer: users[chat.peerId]),
+      ),
     );
     if (mounted) await refresh();
   }
@@ -161,116 +168,308 @@ class _HomeState extends State<HomeScreen> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final s = Scope.of(context);
-    return Scaffold(
-      appBar: pingrBar(
-        context,
-        title: const Text(
-          'Pingr',
-          style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: -1),
+  Widget chatTile(Chat chat, Session session) {
+    final scheme = Theme.of(context).colorScheme;
+    final active = selected?.id == chat.id;
+    final typing = !chat.isSelf && session.typing(chat.peerId, chat.id);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 5),
+      child: Material(
+        color: active
+            ? scheme.primaryContainer
+            : chat.isSelf
+            ? scheme.primary.withValues(alpha: .055)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(session.appearance.card),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => open(chat),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+            child: Row(
+              children: [
+                Avatar(
+                  saved: chat.isSelf,
+                  user: users[chat.peerId],
+                  online: !chat.isSelf && session.online(chat.peerId),
+                ),
+                const SizedBox(width: 13),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              chat.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          if (chat.isSelf)
+                            Icon(
+                              CupertinoIcons.pin,
+                              size: 13,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          if (!chat.isSelf && chat.unread > 0 && !active)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 3,
+                              ),
+                              constraints: const BoxConstraints(minWidth: 21),
+                              decoration: BoxDecoration(
+                                color: scheme.primary,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                '${chat.unread}',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: scheme.onPrimary,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      EmojiText(
+                        typing
+                            ? 'Печатает…'
+                            : chat.preview.isEmpty
+                            ? (chat.isSelf
+                                  ? 'Заметки, код и файлы'
+                                  : 'Начните переписку')
+                            : chat.preview,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        size: 12,
+                        color: typing
+                            ? scheme.primary
+                            : scheme.onSurfaceVariant,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
-        actions: [
-          action('Профили', CupertinoIcons.person_2, () => accounts(context)),
-          action(
-            'Настройки',
-            CupertinoIcons.settings,
-            () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const SettingsScreen()),
+      ),
+    );
+  }
+
+  Widget chatList(Session session) {
+    final scheme = Theme.of(context).colorScheme;
+    final user = session.active!;
+    return ColoredBox(
+      color: scheme.surfaceContainer,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 25, 14, 0),
+            child: Row(
+              children: [
+                const PingrMark(size: 32),
+                const SizedBox(width: 10),
+                const Text(
+                  'Pingr',
+                  style: TextStyle(
+                    fontSize: 23,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -.9,
+                  ),
+                ),
+                const Spacer(),
+                action(
+                  'Настройки',
+                  CupertinoIcons.settings,
+                  () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const SettingsScreen()),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 27, 16, 16),
+            child: Row(
+              children: [
+                Text(
+                  'Сообщения',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                const Spacer(),
+                IconButton.filledTonal(
+                  tooltip: 'Новый диалог',
+                  onPressed: compose,
+                  style: IconButton.styleFrom(
+                    backgroundColor: scheme.primaryContainer,
+                    foregroundColor: scheme.onPrimaryContainer,
+                  ),
+                  icon: const Icon(CupertinoIcons.square_pencil, size: 19),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            child: TextField(
+              decoration: const InputDecoration(
+                prefixIcon: Icon(CupertinoIcons.search, size: 18),
+                hintText: 'Поиск',
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+              ),
+              onChanged: (value) {
+                query = value;
+                refresh();
+              },
+            ),
+          ),
+          const SizedBox(height: 14),
+          Expanded(
+            child: loading
+                ? const Center(child: CircularProgressIndicator())
+                : error != null
+                ? Center(
+                    child: TextButton(
+                      onPressed: refresh,
+                      child: const Text('Повторить загрузку'),
+                    ),
+                  )
+                : chats.isEmpty
+                ? const EmptyState(
+                    icon: CupertinoIcons.search,
+                    title: 'Ничего не найдено',
+                    detail:
+                        'Попробуйте другое название или фрагмент сообщения.',
+                  )
+                : ValueListenableBuilder<int>(
+                    valueListenable: session.presence,
+                    builder: (_, __, ___) => ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+                      itemCount: chats.length,
+                      itemBuilder: (_, i) => chatTile(chats[i], session),
+                    ),
+                  ),
+          ),
+          const Divider(),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(14),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () => accounts(context),
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Row(
+                    children: [
+                      Avatar(user: user, size: 35),
+                      const SizedBox(width: 11),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              user.displayName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              '@${user.username}',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      action(
+                        'Профили',
+                        CupertinoIcons.chevron_up_chevron_down,
+                        () => accounts(context),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
-        tooltip: 'Новый диалог',
-        onPressed: compose,
-        child: const Icon(CupertinoIcons.square_pencil),
-      ),
-      body: bounded(
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
-              child: Text(
-                'Чаты',
-                style: Theme.of(context).textTheme.headlineLarge?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: TextField(
-                decoration: const InputDecoration(
-                  prefixIcon: Icon(CupertinoIcons.search),
-                  hintText: 'Поиск по чатам и сообщениям',
-                ),
-                onChanged: (v) {
-                  query = v;
-                  refresh();
-                },
-              ),
-            ),
-            const SizedBox(height: 10),
-            Expanded(
-              child: loading
-                  ? const Center(child: CircularProgressIndicator())
-                  : error != null
-                  ? Center(
-                      child: TextButton(
-                        onPressed: refresh,
-                        child: const Text('Повторить загрузку'),
-                      ),
-                    )
-                  : chats.isEmpty
-                  ? const Center(child: Text('Совпадений нет'))
-                  : ValueListenableBuilder<int>(
-                      valueListenable: s.presence,
-                      builder: (_, __, ___) => ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 90),
-                        itemCount: chats.length,
-                        itemBuilder: (_, i) {
-                          final c = chats[i];
-                          final typing = !c.isSelf && s.typing(c.peerId, c.id);
-                          return Card(
-                            child: ListTile(
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 6,
-                              ),
-                              leading: Avatar(
-                                saved: c.isSelf,
-                                user: users[c.peerId],
-                                online: !c.isSelf && s.online(c.peerId),
-                              ),
-                              title: Text(c.title),
-                              subtitle: Text(
-                                typing
-                                    ? 'Печатает…'
-                                    : c.preview.isEmpty
-                                    ? (c.isSelf
-                                          ? 'Заметки, код и файлы'
-                                          : 'Начните переписку')
-                                    : c.preview,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              trailing: c.isSelf
-                                  ? const Icon(CupertinoIcons.pin, size: 17)
-                                  : c.unread > 0
-                                  ? Badge(label: Text('${c.unread}'))
-                                  : null,
-                              onTap: () => open(c),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final session = Scope.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final wide = box.maxWidth >= 860;
+            if (!wide) return chatList(session);
+            final saved = chats.where((chat) => chat.isSelf).firstOrNull;
+            return Padding(
+              padding: const EdgeInsets.all(14),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(session.appearance.card),
+                child: Row(
+                  children: [
+                    SizedBox(width: 330, child: chatList(session)),
+                    VerticalDivider(width: 1, color: scheme.outlineVariant),
+                    Expanded(
+                      child: selected == null
+                          ? EmptyState(
+                              icon: CupertinoIcons.chat_bubble_2,
+                              title: 'Выберите диалог',
+                              detail:
+                                  'Откройте «Избранное», чтобы сохранить заметку или файл.',
+                              child: saved == null
+                                  ? null
+                                  : FilledButton.tonalIcon(
+                                      onPressed: () => open(saved),
+                                      icon: const Icon(
+                                        CupertinoIcons.bookmark,
+                                        size: 17,
+                                      ),
+                                      label: const Text('Открыть Избранное'),
+                                    ),
+                            )
+                          : DialogScreen(
+                              key: ValueKey(selected!.id),
+                              chat: selected!,
+                              peer: users[selected!.peerId],
+                              embedded: true,
+                              onChanged: refresh,
                             ),
-                          );
-                        },
-                      ),
                     ),
-            ),
-          ],
+                  ],
+                ),
+              ),
+            );
+          },
         ),
       ),
     );

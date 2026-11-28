@@ -1,7 +1,7 @@
 name: pingr
 description: Автономный мессенджер для двух локальных профилей и личных заметок.
 publish_to: none
-version: 1.0.0+1
+version: 1.1.0+3
 environment:
   sdk: '>=3.8.0 <4.0.0'
   flutter: '>=3.32.0'
@@ -30,3 +30,8 @@ flutter:
   uses-material-design: true
   assets:
     - assets/emoji/
+    - assets/fonts/OFL.txt
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter.ttf

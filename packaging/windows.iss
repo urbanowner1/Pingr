@@ -1,7 +1,7 @@
 [Setup]
 AppId=Pingr.LocalMessenger
 AppName=Pingr
-AppVersion=1.0.0
+AppVersion=1.1.0
 AppPublisher=urbanowner1
 AppComments=Co-author ChatGPT (OpenAI)
 DefaultDirName={localappdata}\Programs\Pingr

@@ -13,7 +13,16 @@ import 'shared.dart';
 
 class DialogScreen extends StatefulWidget {
   final Chat chat;
-  const DialogScreen({super.key, required this.chat});
+  final User? peer;
+  final bool embedded;
+  final Future<void> Function()? onChanged;
+  const DialogScreen({
+    super.key,
+    required this.chat,
+    this.peer,
+    this.embedded = false,
+    this.onChanged,
+  });
   @override
   State<DialogScreen> createState() => _DialogState();
 }
@@ -58,6 +67,7 @@ class _DialogState extends State<DialogScreen> {
           loading = false;
           error = null;
         });
+      if (mounted) await widget.onChanged?.call();
     } catch (e) {
       if (mounted)
         setState(() {
@@ -234,7 +244,7 @@ class _DialogState extends State<DialogScreen> {
     final a = s.appearance,
         scheme = Theme.of(context).colorScheme,
         mine = m.senderId == actor;
-    final fg = mine ? scheme.onPrimaryContainer : scheme.onSurface;
+    final fg = mine ? scheme.onPrimary : scheme.onSurface;
     final time = DateTime.fromMillisecondsSinceEpoch(m.timestamp);
     return Dismissible(
       key: ValueKey(m.id),
@@ -253,22 +263,20 @@ class _DialogState extends State<DialogScreen> {
           onLongPress: () => menu(m),
           onSecondaryTap: () => menu(m),
           child: Container(
-            margin: const EdgeInsets.symmetric(vertical: 3),
+            margin: const EdgeInsets.symmetric(vertical: 4),
             constraints: BoxConstraints(
               maxWidth: MediaQuery.sizeOf(context).width.clamp(0, 760) * .79,
             ),
-            padding: const EdgeInsets.fromLTRB(13, 9, 13, 6),
+            padding: const EdgeInsets.fromLTRB(15, 11, 15, 7),
             decoration: BoxDecoration(
-              color: mine
-                  ? scheme.primaryContainer
-                  : scheme.surfaceContainerHigh,
+              color: mine ? scheme.primary : scheme.surfaceContainer,
               borderRadius: BorderRadius.circular(a.bubble).copyWith(
                 bottomRight: mine ? const Radius.circular(4) : null,
                 bottomLeft: mine ? null : const Radius.circular(4),
               ),
             ),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.end,
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (m.quote != null)
@@ -277,7 +285,10 @@ class _DialogState extends State<DialogScreen> {
                     padding: const EdgeInsets.only(left: 8),
                     decoration: BoxDecoration(
                       border: Border(
-                        left: BorderSide(width: 2, color: scheme.primary),
+                        left: BorderSide(
+                          width: 2,
+                          color: fg.withValues(alpha: .5),
+                        ),
                       ),
                     ),
                     child: Text(
@@ -292,10 +303,11 @@ class _DialogState extends State<DialogScreen> {
                 if (m.mediaPath != null)
                   TextButton.icon(
                     onPressed: () => viewFile(m.mediaPath!),
-                    icon: const Icon(CupertinoIcons.doc),
+                    icon: Icon(CupertinoIcons.doc, color: fg, size: 19),
                     label: Text(
                       p.basename(m.mediaPath!),
                       overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: fg),
                     ),
                   ),
                 if (m.reactions.isNotEmpty)
@@ -320,7 +332,10 @@ class _DialogState extends State<DialogScreen> {
                         TimeOfDay.fromDateTime(time),
                         alwaysUse24HourFormat: true,
                       ),
-                      style: TextStyle(fontSize: 11, color: fg),
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: fg.withValues(alpha: .65),
+                      ),
                     ),
                     if (mine && !widget.chat.isSelf) ...[
                       const SizedBox(width: 4),
@@ -343,42 +358,129 @@ class _DialogState extends State<DialogScreen> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final c = widget.chat;
-    return Scaffold(
-      appBar: pingrBar(
-        context,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-            ValueListenableBuilder<int>(
-              valueListenable: s.presence,
-              builder: (_, __, ___) => Text(
-                c.isSelf
-                    ? 'Личные заметки'
-                    : s.typing(c.peerId, c.id)
-                    ? 'Печатает…'
-                    : s.online(c.peerId)
-                    ? 'В сети'
-                    : 'Не в сети',
-                style: Theme.of(context).textTheme.labelSmall,
-              ),
+  Widget contextStrip(
+    IconData icon,
+    String text,
+    String tooltip,
+    VoidCallback? close,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 10, 0),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: scheme.primary),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
             ),
-          ],
-        ),
-        actions: [
-          action(
-            'Сменить профиль',
-            CupertinoIcons.person_2,
-            () => accounts(context),
           ),
+          action(tooltip, CupertinoIcons.xmark, close),
         ],
       ),
-      body: SafeArea(
-        child: bounded(
-          Column(
+    );
+  }
+
+  Widget messageAt(int i) {
+    final m = rows[i];
+    final date = DateTime.fromMillisecondsSinceEpoch(m.timestamp);
+    final firstOfDay =
+        i == rows.length - 1 ||
+        !DateUtils.isSameDay(
+          date,
+          DateTime.fromMillisecondsSinceEpoch(rows[i + 1].timestamp),
+        );
+    return Column(
+      children: [
+        if (firstOfDay)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Text(
+              MaterialLocalizations.of(context).formatShortDate(date),
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w500,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        bubble(m),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.chat, scheme = Theme.of(context).colorScheme;
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.enter, control: true): send,
+      },
+      child: Scaffold(
+        appBar: pingrBar(
+          context,
+          title: Row(
+            children: [
+              Avatar(
+                saved: c.isSelf,
+                user: widget.peer,
+                label: c.title,
+                size: 38,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      c.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    ValueListenableBuilder<int>(
+                      valueListenable: s.presence,
+                      builder: (_, __, ___) => Text(
+                        c.isSelf
+                            ? 'Личные заметки'
+                            : s.typing(c.peerId, c.id)
+                            ? 'Печатает…'
+                            : s.online(c.peerId)
+                            ? 'В сети'
+                            : 'Не в сети',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w400,
+                          color: s.typing(c.peerId, c.id) || s.online(c.peerId)
+                              ? scheme.primary
+                              : scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            action(
+              'Сменить профиль',
+              CupertinoIcons.person_2,
+              () => accounts(context),
+            ),
+            const SizedBox(width: 12),
+          ],
+        ),
+        body: SafeArea(
+          child: Column(
             children: [
               Expanded(
                 child: loading
@@ -391,88 +493,134 @@ class _DialogState extends State<DialogScreen> {
                         ),
                       )
                     : rows.isEmpty
-                    ? Center(
-                        child: Text(
-                          c.isSelf
-                              ? 'Сохраните первую заметку'
-                              : 'Напишите первое сообщение',
-                        ),
+                    ? EmptyState(
+                        icon: c.isSelf
+                            ? CupertinoIcons.bookmark
+                            : CupertinoIcons.chat_bubble,
+                        title: c.isSelf ? 'Ваше избранное' : 'Начните разговор',
+                        detail: c.isSelf
+                            ? 'Сохраняйте здесь заметки, фрагменты кода и файлы.'
+                            : 'Напишите первое сообщение в этом диалоге.',
                       )
-                    : ListView.builder(
-                        reverse: true,
-                        controller: scroll,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 10,
-                        ),
-                        itemCount: rows.length,
-                        itemBuilder: (_, i) => bubble(rows[i]),
-                      ),
-              ),
-              const Divider(height: 1, thickness: .5),
-              if (reply != null)
-                ListTile(
-                  dense: true,
-                  leading: const Icon(CupertinoIcons.reply),
-                  title: Text(
-                    reply!.text.isEmpty ? 'Вложение' : reply!.text,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  trailing: action(
-                    'Убрать цитату',
-                    CupertinoIcons.xmark,
-                    sending ? null : () => setState(() => reply = null),
-                  ),
-                ),
-              if (attachment != null)
-                ListTile(
-                  dense: true,
-                  leading: const Icon(CupertinoIcons.paperclip),
-                  title: Text(
-                    p.basename(attachment!),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  trailing: action(
-                    'Убрать файл',
-                    CupertinoIcons.xmark,
-                    sending ? null : () => setState(() => attachment = null),
-                  ),
-                ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-                child: Row(
-                  children: [
-                    action(
-                      'Прикрепить файл',
-                      CupertinoIcons.paperclip,
-                      sending ? null : pick,
-                    ),
-                    Expanded(
-                      child: TextField(
-                        controller: input,
-                        focusNode: focus,
-                        enabled: !sending,
-                        minLines: 1,
-                        maxLines: 5,
-                        onChanged: (v) => s.edit(actor, c.id, v),
-                        decoration: InputDecoration(
-                          hintText: 'Сообщение',
-                          suffixIcon: action(
-                            'Эмодзи',
-                            CupertinoIcons.smiley,
-                            sending ? null : chooseEmoji,
+                    : bounded(
+                        Scrollbar(
+                          controller: scroll,
+                          child: ListView.builder(
+                            keyboardDismissBehavior:
+                                ScrollViewKeyboardDismissBehavior.onDrag,
+                            reverse: true,
+                            controller: scroll,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 22,
+                              vertical: 12,
+                            ),
+                            itemCount: rows.length,
+                            itemBuilder: (_, i) => messageAt(i),
                           ),
                         ),
+                        width: 920,
                       ),
-                    ),
-                    action(
-                      'Отправить',
-                      CupertinoIcons.paperplane,
-                      sending ? null : send,
-                    ),
-                  ],
+              ),
+              Container(
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainer,
+                  border: Border(
+                    top: BorderSide(color: scheme.outlineVariant, width: .5),
+                  ),
+                ),
+                child: bounded(
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (reply != null)
+                        contextStrip(
+                          CupertinoIcons.reply,
+                          reply!.text.isEmpty ? 'Вложение' : reply!.text,
+                          'Убрать цитату',
+                          sending ? null : () => setState(() => reply = null),
+                        ),
+                      if (attachment != null)
+                        contextStrip(
+                          CupertinoIcons.doc,
+                          p.basename(attachment!),
+                          'Убрать файл',
+                          sending
+                              ? null
+                              : () => setState(() => attachment = null),
+                        ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 12, 14, 14),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: action(
+                                'Прикрепить файл',
+                                CupertinoIcons.paperclip,
+                                sending ? null : pick,
+                              ),
+                            ),
+                            const SizedBox(width: 3),
+                            Expanded(
+                              child: TextField(
+                                controller: input,
+                                focusNode: focus,
+                                enabled: !sending,
+                                minLines: 1,
+                                maxLines: 5,
+                                onChanged: (value) =>
+                                    s.edit(actor, c.id, value),
+                                decoration: InputDecoration(
+                                  hintText: 'Написать сообщение',
+                                  suffixIcon: action(
+                                    'Эмодзи',
+                                    CupertinoIcons.smiley,
+                                    sending ? null : chooseEmoji,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 3),
+                              child: ValueListenableBuilder<TextEditingValue>(
+                                valueListenable: input,
+                                builder: (_, value, __) => IconButton.filled(
+                                  tooltip: 'Отправить',
+                                  onPressed:
+                                      sending ||
+                                          (value.text.trim().isEmpty &&
+                                              attachment == null)
+                                      ? null
+                                      : send,
+                                  style: IconButton.styleFrom(
+                                    minimumSize: const Size(44, 44),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                  ),
+                                  icon: sending
+                                      ? const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          CupertinoIcons.paperplane,
+                                          size: 20,
+                                        ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  width: 940,
                 ),
               ),
             ],

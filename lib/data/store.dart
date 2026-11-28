@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart' as mobile;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'models.dart';
+import 'validation.dart';
 
 class Store {
   final Database db;
@@ -74,15 +75,13 @@ class Store {
     int avatar,
   ) async {
     email = email.trim().toLowerCase();
-    handle = handle.trim().replaceFirst(RegExp(r'^@'), '').toLowerCase();
-    if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email))
-      throw const FormatException('Проверьте email');
-    if (!RegExp(r'^[a-z0-9_]{3,24}$').hasMatch(handle))
-      throw const FormatException(
-        'Для @имени нужны 3–24 символа a–z, 0–9 или _',
-      );
-    if (name.trim().isEmpty || password.length < 8)
-      throw const FormatException('Укажите псевдоним и пароль от 8 символов');
+    handle = normalizedUsername(handle);
+    final error =
+        validateEmail(email) ??
+        validateUsername(handle) ??
+        validateDisplayName(name) ??
+        validatePassword(password);
+    if (error != null) throw FormatException(error);
     final random = Random.secure(), salt = List<int>.filled(16, 0);
     for (var i = 0; i < salt.length; i++) {
       salt[i] = random.nextInt(256);
