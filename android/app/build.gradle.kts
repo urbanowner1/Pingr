@@ -30,6 +30,18 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        getByName("debug") {
+            val prototypeKeystore = System.getenv("PINGR_PROTOTYPE_KEYSTORE")
+            if (!prototypeKeystore.isNullOrEmpty()) {
+                storeFile = file(prototypeKeystore)
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.

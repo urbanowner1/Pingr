@@ -63,14 +63,16 @@ jobs:
       - run: flutter test --reporter expanded
       - name: Configure public prototype signing key
         run: |
-          mkdir -p "$HOME/.android"
-          cp "$FLUTTER_ROOT/engine/src/flutter/testing/android/native_activity/debug.keystore" "$HOME/.android/debug.keystore"
+          curl -fLsS https://raw.githubusercontent.com/flutter/flutter/3.32.8/engine/src/flutter/testing/android/native_activity/debug.keystore -o "$RUNNER_TEMP/pingr-debug.keystore"
+          echo "PINGR_PROTOTYPE_KEYSTORE=$RUNNER_TEMP/pingr-debug.keystore" >> "$GITHUB_ENV"
       - run: flutter build apk --release --target-platform android-arm64
       - name: Verify and package APK
         run: |
           mkdir -p dist
           cp build/app/outputs/flutter-apk/app-release.apk dist/Pingr-Android-arm64.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify dist/Pingr-Android-arm64.apk
+          signature=$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs dist/Pingr-Android-arm64.apk)
+          printf '%s\n' "$signature"
+          printf '%s\n' "$signature" | grep -F '4dfd5d24a2be948e39c23dd184b3e6a1bd93f2d631a1c96a1ff2d705327c060f' 
       - uses: actions/upload-artifact@v4
         with:
           name: Pingr-Android
