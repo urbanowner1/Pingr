@@ -1,3 +1,4 @@
+import 'media_filename.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -252,7 +253,8 @@ class CloudStore extends ChatStore {
             '23505' => 'Имя пользователя уже занято',
             '42501' =>
               'Доступ запрещён. Войдите снова или выберите свой диалог.',
-            'PGRST202' => 'Схема Pingr ещё не установлена на сервере',
+            'PGRST202' =>
+              'На сервере не хватает обновления Pingr. Нужна миграция 002_conversations.sql.',
             'over_email_send_rate_limit' =>
               'Лимит писем. Повторите позже или настройте почту проекта.',
             _ =>
@@ -471,15 +473,8 @@ class CloudStore extends ChatStore {
     ]);
     var pending = _pending[chat];
     if (pending == null || pending.signature != signature) {
-      final name = source == null
-          ? ''
-          : p
-                .basename(source)
-                .replaceAll(RegExp(r'[^a-zA-Z0-9а-яА-ЯёЁ._-]'), '_');
-      pending = _PendingSend(
-        signature,
-        name.length > 120 ? name.substring(name.length - 120) : name,
-      );
+      final name = source == null ? '' : storageFilename(source);
+      pending = _PendingSend(signature, name);
       _pending[chat] = pending;
     }
     final path = file == null

@@ -1,3 +1,4 @@
+import '../data/media_filename.dart';
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:record/record.dart';
@@ -447,7 +448,7 @@ class _DialogState extends State<DialogScreen> {
               context: context,
               builder: (ctx) => AlertDialog(
                 title: const Text('Открыть вложение?'),
-                content: Text(p.basename(relative)),
+                content: Text(attachmentName(relative)),
                 actions: [
                   TextButton(
                     onPressed: () => Navigator.pop(ctx, false),
@@ -698,7 +699,7 @@ class _DialogState extends State<DialogScreen> {
                       size: 19,
                     ),
                     label: Text(
-                      p.basename(m.mediaPath!),
+                      attachmentName(m.mediaPath!),
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(color: fg),
                     ),

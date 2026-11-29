@@ -1,3 +1,4 @@
+import '../data/media_filename.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -503,7 +504,7 @@ class _MediaGalleryState extends State<MediaGallery> {
                                   ? CupertinoIcons.mic
                                   : CupertinoIcons.doc,
                             ),
-                            title: Text(p.basename(m.mediaPath!)),
+                            title: Text(attachmentName(m.mediaPath!)),
                             onTap: () => widget.openFile(m.mediaPath!),
                           ),
                       ],

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pingr/data/cloud_store.dart';
+import 'package:pingr/data/media_filename.dart';
 
 const config = CloudConfig(
   'https://example.supabase.co',
@@ -92,6 +93,14 @@ void main() {
           }
           if (uri.path.contains('/storage/v1/object/')) {
             uploads++;
+            expect(
+              uri.pathSegments.last,
+              storageFilename('Изображение ChatGPT ❤️.png'),
+            );
+            expect(
+              RegExp(r'^[a-zA-Z0-9._-]+$').hasMatch(uri.pathSegments.last),
+              isTrue,
+            );
             return reply({'Key': 'ok'});
           }
           if (uri.path.endsWith('/pingr_send')) {
@@ -111,7 +120,7 @@ void main() {
       await Future.wait([store.users(), store.chats(1, '')]);
       expect(refreshes, 1);
       await expectLater(store.chats(2, ''), throwsFormatException);
-      final source = File('${root.path}/source.txt');
+      final source = File('${root.path}/Изображение ChatGPT ❤️.png');
       await source.writeAsString('attachment');
       await expectLater(
         store.send(5, 1, 'hello', source: source.path),
@@ -121,7 +130,7 @@ void main() {
       expect(uploads, 1);
       expect(nonces.toSet().length, 1);
       final file = await store.attachment(
-        '5/00000000-0000-4000-8000-000000000001/${nonces.first}/source.txt',
+        '5/00000000-0000-4000-8000-000000000001/${nonces.first}/${storageFilename(source.path)}',
       );
       expect(await file.readAsString(), 'attachment');
       expect(downloads, 1);
