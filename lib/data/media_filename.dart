@@ -7,7 +7,12 @@ String storageFilename(String source) {
   var name = p.basename(source);
   final extension = p.extension(name).replaceAll(RegExp(r'[^a-zA-Z0-9.]'), '');
   final ext = extension.length <= 12 ? extension : '';
-  if (RegExp(r'^[a-zA-Z0-9._-]+$').hasMatch(name) && !name.startsWith('u-')) {
+  if (RegExp(r'^[a-zA-Z0-9._-]+$').hasMatch(name) &&
+      !name.startsWith('u-') &&
+      !RegExp(
+        r'^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)',
+        caseSensitive: false,
+      ).hasMatch(name)) {
     return name.length <= 120 ? name : '${name.substring(0, 100)}$ext';
   }
   while (utf8.encode(name).length > 140) {

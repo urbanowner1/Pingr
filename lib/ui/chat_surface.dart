@@ -1,22 +1,40 @@
 import 'package:flutter/material.dart';
+import 'dart:io';
 import 'dart:math' as math;
 import '../data/session.dart';
 
 class ChatBackdrop extends StatelessWidget {
   final Appearance appearance;
   final Widget child;
+  final String imagePath;
+  final double dim;
   const ChatBackdrop({
     super.key,
     required this.appearance,
     required this.child,
+    this.imagePath = '',
+    this.dim = 0,
   });
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: scheme.surface,
-        gradient: appearance.wallpaper == 'glow'
+        color: Color.alphaBlend(
+          Colors.black.withValues(alpha: dim),
+          scheme.surface,
+        ),
+        image: imagePath.isNotEmpty && File(imagePath).existsSync()
+            ? DecorationImage(
+                image: FileImage(File(imagePath)),
+                fit: BoxFit.cover,
+                colorFilter: ColorFilter.mode(
+                  Colors.black.withValues(alpha: dim),
+                  BlendMode.darken,
+                ),
+              )
+            : null,
+        gradient: imagePath.isEmpty && appearance.wallpaper == 'glow'
             ? RadialGradient(
                 center: Alignment.topRight,
                 radius: 1.8,

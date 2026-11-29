@@ -44,6 +44,25 @@ class Session extends ChangeNotifier {
   Future<void> _chatWrites = Future.value();
   PreferenceCache get _chatCache =>
       PreferenceCache(Directory(p.join(store.root.path, 'chat-state')));
+  String secretKey(String name) =>
+      'pingr.device.${cloudConfig == null ? 'local' : Uri.parse(cloudConfig!.url).host}.${active?.id ?? 0}.$name';
+  T option<T>(String key, T fallback) =>
+      chatState['option-$key'] is T ? chatState['option-$key'] as T : fallback;
+  Future<void> setOption(String key, Object value) async {
+    chatState['option-$key'] = value;
+    await _saveChatState();
+    notifyListeners();
+  }
+
+  bool manualUnread(int chat) => chatState['unread-$chat'] == true;
+  Future<void> markUnread(int chat, bool value) async {
+    chatState['unread-$chat'] = value;
+    await _saveChatState();
+    notifyListeners();
+  }
+
+  final requestedChat = ValueNotifier<int?>(null);
+  int? openedChat;
   String folder(int chat) => chatState['folder-$chat'] as String? ?? '';
   Future<void> setFolder(int chat, String value) async {
     chatState['folder-$chat'] = value;
@@ -58,6 +77,30 @@ class Session extends ChangeNotifier {
     final next = _chatWrites
         .catchError((Object _) {})
         .then((_) => cache.edit('$id', value));
+    _chatWrites = next;
+    return next;
+  }
+
+  Future<void> saveVoiceDraft(
+    int owner,
+    int chat,
+    String path,
+    ChatStore target,
+  ) {
+    final cache = PreferenceCache(
+      Directory(p.join(target.root.path, 'chat-state')),
+    );
+    final next = _chatWrites.catchError((Object _) {}).then((_) async {
+      final value = Map<String, dynamic>.from(
+        (await cache.read('$owner'))?['value'] as Map? ?? {},
+      );
+      value['option-voiceDraft-$chat'] = path;
+      await cache.edit('$owner', value);
+      if (!_disposed && active?.id == owner && identical(store, target)) {
+        chatState['option-voiceDraft-$chat'] = path;
+        notifyListeners();
+      }
+    });
     _chatWrites = next;
     return next;
   }
@@ -303,6 +346,7 @@ class Session extends ChangeNotifier {
     for (final timer in _typing.values) {
       timer.cancel();
     }
+    requestedChat.dispose();
     presence.dispose();
     super.dispose();
   }

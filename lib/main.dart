@@ -1,4 +1,7 @@
 import 'dart:io';
+import 'data/device_runtime.dart';
+import 'ui/device_settings.dart';
+import 'ui/call_overlay.dart';
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -79,12 +82,32 @@ Future<void> main(List<String> args) async {
   } catch (_) {
     /* Allow sign-in if OS storage is unavailable. */
   }
-  runApp(Pingr(session: session));
+  final services = AppServices(session);
+  try {
+    await services.init();
+  } catch (_) {
+    runApp(
+      const MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: Text(
+              'Не удалось открыть защищённые настройки устройства. Перезапустите Pingr.',
+            ),
+          ),
+        ),
+      ),
+    );
+    return;
+  }
+  // init follows restore, so configure the currently restored account as well.
+  await services.activateCurrent();
+  runApp(Pingr(session: session, services: services));
 }
 
 class Pingr extends StatefulWidget {
   final Session session;
-  const Pingr({super.key, required this.session});
+  final AppServices? services;
+  const Pingr({super.key, required this.session, this.services});
   @override
   State<Pingr> createState() => _PingrState();
 }
@@ -105,6 +128,8 @@ class _PingrState extends State<Pingr> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     widget.session.foreground = state == AppLifecycleState.resumed;
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden)
+      widget.services?.background();
     widget.session.presence.value++;
     widget.session.pulse();
   }
@@ -133,7 +158,32 @@ class _PingrState extends State<Pingr> with WidgetsBindingObserver {
                   disableAnimations:
                       !a.animations || MediaQuery.of(context).disableAnimations,
                 ),
-                child: child!,
+                child: widget.services == null
+                    ? child!
+                    : AppLockGate(
+                        lock: widget.services!.lock,
+                        child: AnimatedBuilder(
+                          animation: widget.services!.calls,
+                          builder: (context, _) => Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              child!,
+                              if (widget.services!.calls.active)
+                                CallOverlay(call: widget.services!.calls),
+                              if (!widget.services!.calls.active &&
+                                  widget.services!.calls.error.isNotEmpty)
+                                Positioned(
+                                  top: 0,
+                                  left: 0,
+                                  right: 0,
+                                  child: CallStatusBanner(
+                                    call: widget.services!.calls,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
               ),
             ),
             locale: const Locale('ru'),

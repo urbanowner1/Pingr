@@ -73,13 +73,14 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeState extends State<HomeScreen> {
+  ValueNotifier<int?>? requestNotifier;
   Timer? polling, searchDebounce;
   final searchInput = TextEditingController(), searchFocus = FocusNode();
   String filter = 'all';
   List<Chat> get visibleChats => chats
       .where(
         (c) => filter == 'unread'
-            ? c.unread > 0
+            ? c.unread > 0 || Scope.of(context).manualUnread(c.id)
             : filter == 'saved'
             ? c.isSelf
             : filter == 'personal' || filter == 'work'
@@ -105,6 +106,8 @@ class _HomeState extends State<HomeScreen> {
     super.didChangeDependencies();
     if (!initialized) {
       initialized = true;
+      requestNotifier = Scope.of(context).requestedChat;
+      requestNotifier!.addListener(_requested);
       refresh();
       final session = Scope.of(context);
       if (session.store.isCloud)
@@ -126,11 +129,16 @@ class _HomeState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    requestNotifier?.removeListener(_requested);
     polling?.cancel();
     searchDebounce?.cancel();
     searchInput.dispose();
     searchFocus.dispose();
     super.dispose();
+  }
+
+  void _requested() {
+    if (mounted && requestNotifier?.value != null) unawaited(refresh());
   }
 
   Future<void> refresh() async {
@@ -146,6 +154,14 @@ class _HomeState extends State<HomeScreen> {
           error = null;
           loading = false;
         });
+      if (mounted && token == generation && requestNotifier?.value != null) {
+        final id = requestNotifier!.value;
+        final chat = rows.where((c) => c.id == id).firstOrNull;
+        if (chat != null) {
+          requestNotifier!.value = null;
+          await open(chat);
+        }
+      }
     } catch (e) {
       if (mounted && token == generation)
         setState(() {
@@ -249,7 +265,12 @@ class _HomeState extends State<HomeScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const ListTile(title: Text('Папка диалога')),
+            const ListTile(title: Text('Действия с диалогом')),
+            ListTile(
+              leading: const Icon(CupertinoIcons.envelope_badge),
+              title: const Text('Пометить непрочитанным'),
+              onTap: () => Navigator.pop(ctx, '_unread'),
+            ),
             for (final f in [
               ('', 'Без папки'),
               ('personal', 'Личные'),
@@ -269,6 +290,14 @@ class _HomeState extends State<HomeScreen> {
     );
     if (value != null) {
       try {
+        if (value == '_unread') {
+          await session.markUnread(chat.id, true);
+          if (mounted)
+            setState(() {
+              if (selected?.id == chat.id) selected = null;
+            });
+          return;
+        }
         await session.setFolder(chat.id, value);
       } catch (e) {
         if (mounted) report(context, e);
@@ -340,7 +369,8 @@ class _HomeState extends State<HomeScreen> {
                             ),
                           if (a.showBadges &&
                               !chat.isSelf &&
-                              chat.unread > 0 &&
+                              (chat.unread > 0 ||
+                                  session.manualUnread(chat.id)) &&
                               !active)
                             Container(
                               padding: const EdgeInsets.symmetric(
@@ -353,7 +383,7 @@ class _HomeState extends State<HomeScreen> {
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
-                                '${chat.unread}',
+                                '${chat.unread > 0 ? chat.unread : 1}',
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
                                   color: scheme.onPrimary,

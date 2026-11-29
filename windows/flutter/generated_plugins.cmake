@@ -4,17 +4,22 @@
 
 list(APPEND FLUTTER_PLUGIN_LIST
   audioplayers_windows
+  connectivity_plus
   desktop_drop
   dynamic_color
   flutter_secure_storage_windows
+  flutter_webrtc
+  local_auth_windows
   record_windows
   screen_retriever_windows
   sqlite3_flutter_libs
+  tray_manager
   url_launcher_windows
   window_manager
 )
 
 list(APPEND FLUTTER_FFI_PLUGIN_LIST
+  flutter_local_notifications_windows
 )
 
 set(PLUGIN_BUNDLED_LIBRARIES)

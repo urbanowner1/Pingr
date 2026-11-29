@@ -1,5 +1,10 @@
 import '../data/media_filename.dart';
 import 'dart:io';
+import '../data/cloud_store.dart';
+import '../data/chat_store.dart';
+import '../data/nonce.dart';
+import '../data/device_runtime.dart';
+import 'chat_wallpaper.dart';
 import 'dart:math' as math;
 import 'package:record/record.dart';
 import 'package:desktop_drop/desktop_drop.dart';
@@ -14,7 +19,6 @@ import 'package:path/path.dart' as p;
 import 'package:url_launcher/url_launcher.dart';
 import '../data/models.dart';
 import '../data/session.dart';
-import 'home.dart' show accounts;
 import 'shared.dart';
 import 'chat_surface.dart';
 
@@ -34,9 +38,16 @@ class DialogScreen extends StatefulWidget {
   State<DialogScreen> createState() => _DialogState();
 }
 
-class _DialogState extends State<DialogScreen> {
+class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
+  final selection = <int>{};
+  bool batchBusy = false;
+  DateTime? dateFilter;
+  String? scheduleSignature, scheduleNonce;
+  final recordClock = Stopwatch();
+  bool recordPaused = false;
   Timer? polling, recordTimer;
   AudioRecorder? recorder;
+  late ChatStore draftStore;
   bool recording = false, recordBusy = false, dropping = false;
   String? recordedPath;
   DateTime? recordStarted;
@@ -53,6 +64,7 @@ class _DialogState extends State<DialogScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     focus.onKeyEvent = (node, event) {
       if (ready &&
           event is KeyDownEvent &&
@@ -90,6 +102,18 @@ class _DialogState extends State<DialogScreen> {
       ready = true;
       s = Scope.of(context);
       actor = s.active!.id;
+      draftStore = s.store;
+      s.openedChat = widget.chat.id;
+      Future.microtask(() async {
+        if (!mounted) return;
+        await s.markUnread(widget.chat.id, false);
+        await servicesOf(s)?.notifications.cancelChat(actor, widget.chat.id);
+      });
+      final voice = s.option('voiceDraft-${widget.chat.id}', '');
+      if (voice.isNotEmpty && File(voice).existsSync()) {
+        recordedPath = voice;
+        attachment = voice;
+      }
       input.text = s.draft(actor, widget.chat.id);
       reload();
       if (s.store.isCloud)
@@ -106,18 +130,42 @@ class _DialogState extends State<DialogScreen> {
             pollingBusy = false;
           }
         });
+    } else if (attachment == null && !recording && !sending) {
+      final draft = s.option('voiceDraft-${widget.chat.id}', '');
+      if (draft.isNotEmpty && File(draft).existsSync()) {
+        recordedPath = draft;
+        attachment = draft;
+      }
     }
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused && recording && !recordBusy)
+      unawaited(toggleRecording());
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     polling?.cancel();
     recordTimer?.cancel();
     amplitude?.cancel();
-    recorder?.dispose();
-    final temp = recordedPath;
-    if (temp != null)
-      unawaited(File(temp).delete().catchError((Object _) => File(temp)));
+    if (ready && s.openedChat == widget.chat.id) s.openedChat = null;
+    final currentRecorder = recorder;
+    if (recording && currentRecorder != null) {
+      unawaited(
+        currentRecorder
+            .stop()
+            .then((file) async {
+              if (file != null)
+                await s.saveVoiceDraft(actor, widget.chat.id, file, draftStore);
+            })
+            .whenComplete(currentRecorder.dispose),
+      );
+    } else {
+      currentRecorder?.dispose();
+    }
     input.dispose();
     focus.dispose();
     scroll.dispose();
@@ -150,6 +198,9 @@ class _DialogState extends State<DialogScreen> {
       if (mounted)
         setState(() {
           rows = next;
+          selection.removeWhere(
+            (id) => !rows.any((m) => m.id == id && !m.deleted && !m.hidden),
+          );
           hasOlder = s.store.pagedHistory && lastPage.length == 200;
           loading = false;
           error = null;
@@ -212,6 +263,9 @@ class _DialogState extends State<DialogScreen> {
           source: attachment,
           reply: reply?.id,
         );
+      }
+      if (editing == null && attachment != null && attachment == recordedPath) {
+        await s.saveVoiceDraft(actor, widget.chat.id, '', draftStore);
       }
       final restore = editing != null ? beforeEdit : '';
       s.edit(actor, widget.chat.id, restore);
@@ -297,7 +351,15 @@ class _DialogState extends State<DialogScreen> {
         setState(() {
           recording = false;
           if (!discard && result != null) attachment = result;
+          recordPaused = false;
+          recordClock.stop();
         });
+        await s.saveVoiceDraft(
+          actor,
+          widget.chat.id,
+          discard ? '' : result ?? '',
+          draftStore,
+        );
         if (discard && result != null) {
           await File(result).delete();
           recordedPath = null;
@@ -319,9 +381,15 @@ class _DialogState extends State<DialogScreen> {
             encoder: AudioEncoder.wav,
             sampleRate: 16000,
             numChannels: 1,
+            autoGain: true,
+            echoCancel: true,
+            noiseSuppress: true,
           ),
           path: recordedPath!,
         );
+        recordClock.reset();
+        recordClock.start();
+        recordPaused = false;
         recordStarted = DateTime.now();
         recordSeconds = 0;
         recordBars.clear();
@@ -333,7 +401,7 @@ class _DialogState extends State<DialogScreen> {
         amplitude = recorder!
             .onAmplitudeChanged(const Duration(milliseconds: 120))
             .listen((a) {
-              if (mounted)
+              if (mounted && !recordPaused)
                 setState(() {
                   recordBars.add(
                     math
@@ -346,18 +414,392 @@ class _DialogState extends State<DialogScreen> {
             });
         recordTimer = Timer.periodic(const Duration(seconds: 1), (_) {
           if (!mounted) return;
-          setState(
-            () => recordSeconds = DateTime.now()
-                .difference(recordStarted!)
-                .inSeconds,
-          );
-          if (recordSeconds >= 120) unawaited(toggleRecording());
+          setState(() => recordSeconds = recordClock.elapsed.inSeconds);
+          if (recordSeconds >= 300) unawaited(toggleRecording());
         });
       }
     } catch (e) {
       if (mounted) report(context, e);
     } finally {
       if (mounted) setState(() => recordBusy = false);
+    }
+  }
+
+  Future<void> pauseRecording() async {
+    if (recordBusy || !recording) return;
+    setState(() => recordBusy = true);
+    try {
+      if (recordPaused) {
+        await recorder!.resume();
+        recordClock.start();
+      } else {
+        await recorder!.pause();
+        recordClock.stop();
+      }
+      if (mounted) setState(() => recordPaused = !recordPaused);
+    } catch (e) {
+      if (mounted) report(context, e);
+    } finally {
+      if (mounted) setState(() => recordBusy = false);
+    }
+  }
+
+  Future<void> removeAttachment() async {
+    final file = attachment;
+    setState(() => attachment = null);
+    if (file != null && file == recordedPath) {
+      await s.saveVoiceDraft(actor, widget.chat.id, '', draftStore);
+      try {
+        await File(file).delete();
+      } on FileSystemException {}
+      recordedPath = null;
+    }
+  }
+
+  Future<void> callPeer() async {
+    try {
+      final service = servicesOf(s);
+      if (service == null) throw const FormatException('Связь недоступна');
+      await service.calls.start(widget.chat.id);
+    } catch (e) {
+      if (mounted) report(context, e);
+    }
+  }
+
+  void toggleSelected(Message m) {
+    setState(() {
+      if (!selection.add(m.id)) selection.remove(m.id);
+    });
+  }
+
+  Future<void> forwardSelected() async {
+    if (batchBusy) return;
+    final messages = rows
+        .where((m) => selection.contains(m.id) && !m.deleted && !m.hidden)
+        .toList()
+        .reversed
+        .toList();
+    final chats = await s.store.chats(actor, '');
+    if (!mounted) return;
+    final target = await showModalBottomSheet<Chat>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const ListTile(title: Text('Переслать в диалог')),
+            for (final c in chats)
+              ListTile(
+                leading: const Icon(CupertinoIcons.chat_bubble),
+                title: Text(c.title),
+                onTap: () => Navigator.pop(ctx, c),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (target == null || !mounted) return;
+    setState(() => batchBusy = true);
+    var sent = 0;
+    try {
+      for (final m in messages) {
+        File? file;
+        if (m.mediaPath != null) {
+          final cached = await s.store.attachment(m.mediaPath!);
+          final name = attachmentName(
+            m.mediaPath!,
+          ).replaceAll(RegExp(r'[<>:"/\\|?*]'), '_');
+          final dir = await Directory(
+            p.join(s.store.root.path, 'forward-temp'),
+          ).create(recursive: true);
+          file = await cached.copy(p.join(dir.path, name));
+          await file.setLastModified(
+            DateTime.fromMillisecondsSinceEpoch(m.timestamp),
+          );
+        }
+        try {
+          await s.store.send(
+            target.id,
+            actor,
+            '↪ Переслано\n${m.text}',
+            source: file?.path,
+          );
+          sent++;
+          if (mounted) setState(() => selection.remove(m.id));
+        } finally {
+          if (file != null)
+            try {
+              await file.delete();
+            } on FileSystemException {}
+        }
+      }
+      if (mounted) {
+        setState(() => selection.clear());
+        report(context, 'Переслано: $sent');
+      }
+    } catch (e) {
+      if (mounted) report(context, 'Переслано $sent из ${messages.length}. $e');
+    } finally {
+      if (mounted) setState(() => batchBusy = false);
+    }
+  }
+
+  Future<void> deleteSelected() async {
+    if (selection.isEmpty || batchBusy) return;
+    final messages = rows.where((m) => selection.contains(m.id)).toList();
+    final own = messages.every((m) => m.senderId == actor);
+    final everyone = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Удалить ${messages.length} сообщений?'),
+        content: const Text(
+          'У всех можно удалить только собственные сообщения.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Отмена'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('У меня'),
+          ),
+          if (own)
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('У всех'),
+            ),
+        ],
+      ),
+    );
+    if (everyone == null || !mounted) return;
+    setState(() => batchBusy = true);
+    try {
+      for (final m in messages) {
+        await s.store.deleteMessage(
+          widget.chat.id,
+          actor,
+          m.id,
+          everyone: everyone,
+        );
+        if (mounted) setState(() => selection.remove(m.id));
+      }
+      await reload();
+    } catch (e) {
+      if (mounted) report(context, e);
+    } finally {
+      if (mounted) setState(() => batchBusy = false);
+    }
+  }
+
+  Future<void> findDate() async {
+    final now = DateTime.now();
+    final day = await showDatePicker(
+      context: context,
+      initialDate: now,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(now.year + 1),
+    );
+    if (day == null || !mounted) return;
+    setState(() => loading = true);
+    try {
+      while (hasOlder &&
+          rows.isNotEmpty &&
+          DateTime.fromMillisecondsSinceEpoch(
+            rows.last.timestamp,
+          ).isAfter(day)) {
+        final previous = rows.last.id;
+        await older();
+        if (rows.last.id == previous) break;
+      }
+      if (mounted) setState(() => dateFilter = day);
+    } catch (e) {
+      if (mounted) report(context, e);
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<void> scheduleMessage() async {
+    if (sending || recording) return;
+    if (s.store is! CloudStore) {
+      report(
+        context,
+        const FormatException('Серверная отправка доступна в облачном профиле'),
+      );
+      return;
+    }
+    if (input.text.trim().isEmpty ||
+        attachment != null ||
+        editing != null ||
+        reply != null) {
+      report(
+        context,
+        const FormatException(
+          'Для отложенной отправки введите текст без вложения и цитаты',
+        ),
+      );
+      return;
+    }
+    final now = DateTime.now();
+    final day = await showDatePicker(
+      context: context,
+      initialDate: now,
+      firstDate: now,
+      lastDate: now.add(const Duration(days: 365)),
+    );
+    if (day == null || !mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(now.add(const Duration(minutes: 5))),
+    );
+    if (time == null || !mounted) return;
+    final due = DateTime(day.year, day.month, day.day, time.hour, time.minute),
+        text = input.text;
+    if (due.isBefore(DateTime.now().add(const Duration(seconds: 5)))) {
+      report(context, const FormatException('Выберите время в будущем'));
+      return;
+    }
+    final signature = '${widget.chat.id}|$text|${due.millisecondsSinceEpoch}';
+    if (scheduleSignature != signature) {
+      scheduleSignature = signature;
+      scheduleNonce = newNonce();
+    }
+    setState(() => sending = true);
+    try {
+      await (s.store as CloudStore).featureRpc('schedule', {
+        'p_chat': widget.chat.id,
+        'p_text': text,
+        'p_due': due.millisecondsSinceEpoch,
+        'p_nonce': scheduleNonce,
+      });
+      s.edit(actor, widget.chat.id, '');
+      if (mounted) {
+        input.clear();
+        report(
+          context,
+          'Сообщение запланировано. Отправка сервером в течение минуты после выбранного времени.',
+        );
+      }
+      scheduleSignature = null;
+      scheduleNonce = null;
+    } catch (e) {
+      if (mounted) report(context, e);
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
+  Future<void> scheduledMessages() async {
+    if (s.store is! CloudStore) return;
+    try {
+      final store = s.store as CloudStore;
+      final values =
+          (await store.featureRpc('scheduled', {'p_chat': widget.chat.id})
+                  as List)
+              .cast<Map>();
+      if (!mounted) return;
+      await showModalBottomSheet(
+        context: context,
+        showDragHandle: true,
+        builder: (ctx) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              const ListTile(title: Text('Отложенные сообщения')),
+              if (values.isEmpty)
+                const ListTile(title: Text('Нет запланированных сообщений')),
+              for (final m in values)
+                ListTile(
+                  title: Text(
+                    m['text'] as String,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    DateTime.fromMillisecondsSinceEpoch(
+                      m['due'] as int,
+                    ).toString().substring(0, 16),
+                  ),
+                  trailing: IconButton(
+                    tooltip: 'Отменить отправку',
+                    icon: const Icon(CupertinoIcons.trash),
+                    onPressed: () async {
+                      try {
+                        await store.featureRpc('cancel_scheduled', {
+                          'p_id': m['id'],
+                        });
+                        if (ctx.mounted) Navigator.pop(ctx);
+                      } catch (e) {
+                        if (ctx.mounted) report(ctx, e);
+                      }
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) report(context, e);
+    }
+  }
+
+  Future<void> moreActions() async {
+    final value = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final v in [
+              ('media', 'Вложения диалога', CupertinoIcons.photo_on_rectangle),
+              ('pins', 'Закреплённые сообщения', CupertinoIcons.pin),
+              ('date', 'Поиск по дате', CupertinoIcons.calendar),
+              ('wallpaper', 'Фон этого чата', CupertinoIcons.photo),
+              ('schedule', 'Отправить позже', CupertinoIcons.clock),
+              ('scheduled', 'Отложенные сообщения', CupertinoIcons.time),
+              (
+                'select',
+                'Выбрать сообщения',
+                CupertinoIcons.check_mark_circled,
+              ),
+            ])
+              ListTile(
+                leading: Icon(v.$3),
+                title: Text(v.$2),
+                onTap: () => Navigator.pop(ctx, v.$1),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    switch (value) {
+      case 'media':
+        await showMedia();
+      case 'pins':
+        await showPins();
+      case 'date':
+        await findDate();
+      case 'wallpaper':
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ChatWallpaperScreen(chat: widget.chat.id),
+          ),
+        );
+      case 'schedule':
+        await scheduleMessage();
+      case 'scheduled':
+        await scheduledMessages();
+      case 'select':
+        setState(() {
+          final first = rows.where((m) => !m.deleted && !m.hidden).firstOrNull;
+          if (first != null) selection.add(first.id);
+        });
     }
   }
 
@@ -494,8 +936,8 @@ class _DialogState extends State<DialogScreen> {
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+        child: ListView(
+          shrinkWrap: true,
           children: [
             Wrap(
               children: [
@@ -511,6 +953,16 @@ class _DialogState extends State<DialogScreen> {
               leading: const Icon(CupertinoIcons.reply),
               title: const Text('Ответить'),
               onTap: () => Navigator.pop(ctx, 'reply'),
+            ),
+            ListTile(
+              leading: const Icon(CupertinoIcons.check_mark_circled),
+              title: const Text('Выбрать'),
+              onTap: () => Navigator.pop(ctx, 'select'),
+            ),
+            ListTile(
+              leading: const Icon(CupertinoIcons.arrowshape_turn_up_right),
+              title: const Text('Переслать'),
+              onTap: () => Navigator.pop(ctx, 'forward'),
             ),
             if (m.senderId == actor && !isVoice(m.mediaPath))
               ListTile(
@@ -539,6 +991,15 @@ class _DialogState extends State<DialogScreen> {
       ),
     );
     if (value == null || !mounted) return;
+    if (value == 'select') {
+      toggleSelected(m);
+      return;
+    }
+    if (value == 'forward') {
+      setState(() => selection.add(m.id));
+      await forwardSelected();
+      return;
+    }
     if (value == 'edit') {
       if (editing == null) beforeEdit = input.text;
       setState(() {
@@ -636,7 +1097,8 @@ class _DialogState extends State<DialogScreen> {
       child: Align(
         alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
         child: GestureDetector(
-          onLongPress: () => menu(m),
+          onTap: selection.isEmpty ? null : () => toggleSelected(m),
+          onLongPress: () => selection.isEmpty ? menu(m) : toggleSelected(m),
           onSecondaryTap: () => menu(m),
           child: Container(
             key: ValueKey('bubble-${m.id}'),
@@ -650,6 +1112,13 @@ class _DialogState extends State<DialogScreen> {
               a.messagePadding + (mine ? 10 : 3),
               a.messagePadding - 3,
             ),
+            foregroundDecoration: selection.contains(m.id)
+                ? BoxDecoration(
+                    color: scheme.primary.withValues(alpha: .25),
+                    border: Border.all(color: scheme.primary, width: 2),
+                    borderRadius: BorderRadius.circular(a.bubble),
+                  )
+                : null,
             decoration: messageDecoration(scheme, a, mine, tail: tail),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.end,
@@ -686,7 +1155,16 @@ class _DialogState extends State<DialogScreen> {
                     key: ValueKey('voice-${m.id}'),
                     store: s.store,
                     path: m.mediaPath!,
+                    autoLoad: servicesOf(s)?.autoMedia ?? false,
                     color: fg,
+                  ),
+                if (isPhoto(m.mediaPath))
+                  PhotoAttachment(
+                    key: ValueKey('photo-${m.id}'),
+                    store: s.store,
+                    path: m.mediaPath!,
+                    autoLoad: servicesOf(s)?.autoMedia ?? false,
+                    open: () => viewFile(m.mediaPath!),
                   ),
                 if (m.mediaPath != null && !isVoice(m.mediaPath))
                   TextButton.icon(
@@ -849,11 +1327,24 @@ class _DialogState extends State<DialogScreen> {
 
   Widget historyPane() => ChatBackdrop(
     appearance: s.appearance,
+    imagePath: s.option('wallpaper-${widget.chat.id}', ''),
+    dim: s.option<num>('dim-${widget.chat.id}', .25).toDouble(),
     child: LayoutBuilder(
       builder: (context, box) {
         paneWidth = box.maxWidth;
         final needle = messageQuery.trim().toLowerCase();
-        final live = rows.where((m) => !m.deleted && !m.hidden).toList();
+        final live = rows
+            .where(
+              (m) =>
+                  !m.deleted &&
+                  !m.hidden &&
+                  (dateFilter == null ||
+                      DateUtils.isSameDay(
+                        dateFilter,
+                        DateTime.fromMillisecondsSinceEpoch(m.timestamp),
+                      )),
+            )
+            .toList();
         final visible = needle.isEmpty
             ? live
             : live
@@ -1035,6 +1526,13 @@ class _DialogState extends State<DialogScreen> {
             ],
           ),
           actions: [
+            if (!c.isSelf)
+              action(
+                'Позвонить',
+                CupertinoIcons.phone,
+                recording || recordBusy ? null : callPeer,
+              ),
+            action('Ещё', CupertinoIcons.ellipsis_vertical, moreActions),
             action(
               'Поиск в диалоге',
               CupertinoIcons.search,
@@ -1043,13 +1541,7 @@ class _DialogState extends State<DialogScreen> {
                 messageQuery = '';
               }),
             ),
-            action('Вложения', CupertinoIcons.photo_on_rectangle, showMedia),
-            action('Закреплённые', CupertinoIcons.pin, showPins),
-            action(
-              'Сменить профиль',
-              CupertinoIcons.person_2,
-              () => accounts(context),
-            ),
+
             const SizedBox(width: 12),
           ],
         ),
@@ -1089,6 +1581,57 @@ class _DialogState extends State<DialogScreen> {
                           }),
                         ),
                       ),
+                    ),
+                  ),
+                if (selection.isNotEmpty)
+                  Material(
+                    color: scheme.primaryContainer,
+                    child: Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        action(
+                          'Снять выделение',
+                          CupertinoIcons.xmark,
+                          batchBusy
+                              ? null
+                              : () => setState(() => selection.clear()),
+                        ),
+                        Text('Выбрано: ${selection.length}'),
+                        action(
+                          'Переслать выбранные',
+                          CupertinoIcons.arrowshape_turn_up_right,
+                          batchBusy ? null : forwardSelected,
+                        ),
+                        action(
+                          'Удалить выбранные',
+                          CupertinoIcons.trash,
+                          batchBusy ? null : deleteSelected,
+                        ),
+                        TextButton(
+                          onPressed: batchBusy
+                              ? null
+                              : () => setState(
+                                  () => selection.addAll(
+                                    rows
+                                        .where((m) => !m.deleted && !m.hidden)
+                                        .map((m) => m.id),
+                                  ),
+                                ),
+                          child: const Text('Выбрать загруженные'),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (dateFilter != null)
+                  ListTile(
+                    dense: true,
+                    title: Text(
+                      'Переписка за ${MaterialLocalizations.of(context).formatShortDate(dateFilter!)}',
+                    ),
+                    trailing: action(
+                      'Сбросить дату',
+                      CupertinoIcons.xmark,
+                      () => setState(() => dateFilter = null),
                     ),
                   ),
                 if (dropping)
@@ -1157,7 +1700,16 @@ class _DialogState extends State<DialogScreen> {
                               ),
                               const SizedBox(width: 12),
                               Text(
-                                '${audioTime(Duration(seconds: recordSeconds))} / 2:00',
+                                '${audioTime(Duration(seconds: recordSeconds))} / 5:00',
+                              ),
+                              action(
+                                recordPaused
+                                    ? 'Продолжить запись'
+                                    : 'Пауза записи',
+                                recordPaused
+                                    ? CupertinoIcons.play_fill
+                                    : CupertinoIcons.pause_fill,
+                                recordBusy ? null : pauseRecording,
                               ),
                               action(
                                 'Завершить запись',
@@ -1179,9 +1731,19 @@ class _DialogState extends State<DialogScreen> {
                           CupertinoIcons.doc,
                           p.basename(attachment!),
                           'Убрать файл',
-                          sending
-                              ? null
-                              : () => setState(() => attachment = null),
+                          sending ? null : removeAttachment,
+                        ),
+                      if (attachment != null && isVoice(attachment))
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+                          child: VoicePlayer(
+                            key: ValueKey('preview-$attachment'),
+                            store: s.store,
+                            path: attachment!,
+                            localPath: attachment!,
+                            color: scheme.onSurface,
+                            autoLoad: true,
+                          ),
                         ),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(6, 10, 10, 10),

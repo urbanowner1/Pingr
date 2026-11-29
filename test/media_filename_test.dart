@@ -9,6 +9,7 @@ void main() {
       'Фото ❤️👍🏽.jpg',
       '你好.pdf',
       'u-data.txt',
+      'CON.txt',
     ]) {
       final key = storageFilename(original);
       expect(RegExp(r'^[a-zA-Z0-9._-]+$').hasMatch(key), isTrue);

@@ -76,6 +76,11 @@ abstract class ChatStore {
   Future<void> react(int chat, int actor, int message, String emoji);
   Future<Map<String, dynamic>> preferences(int actor);
   Future<void> savePreferences(int actor, Map<String, dynamic> value);
+  Future<File?> cachedAttachment(String relative) async {
+    final file = File(p.join(root.path, relative));
+    return await file.exists() ? file : null;
+  }
+
   Future<File> attachment(String relative) async {
     final file = File(p.join(root.path, relative));
     if (!await file.exists()) throw const FormatException('Файл отсутствует');

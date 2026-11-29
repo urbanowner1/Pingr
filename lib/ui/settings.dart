@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../app_info.dart';
 import '../data/session.dart';
 import 'chat_surface.dart';
+import 'device_settings.dart';
 import 'preference_catalog.dart';
 import 'shared.dart';
 
@@ -238,6 +239,18 @@ class _SettingsState extends State<SettingsScreen> {
           Card(
             child: Column(
               children: [
+                ListTile(
+                  leading: const Icon(CupertinoIcons.lock_shield),
+                  title: const Text('Устройство и связь'),
+                  subtitle: const Text(
+                    'Уведомления, память, PIN, звонки и обновления',
+                  ),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const DeviceSettings()),
+                  ),
+                ),
+                const Divider(indent: 56),
                 ListTile(
                   leading: const Icon(CupertinoIcons.command),
                   title: const Text('Горячие клавиши'),

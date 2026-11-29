@@ -1,7 +1,7 @@
 name: pingr
 description: Мессенджер с локальными профилями и облачным режимом Supabase.
 publish_to: none
-version: 1.0.0+12
+version: 1.0.0+13
 environment:
   sdk: '>=3.8.0 <4.0.0'
   flutter: '>=3.32.0'
@@ -10,6 +10,12 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
+  connectivity_plus: 6.1.4
+  local_auth: 2.3.0
+  flutter_local_notifications: 19.5.0
+  flutter_webrtc: 0.14.2
+  workmanager: 0.6.0
+  tray_manager: 0.5.1
   cupertino_icons: 1.0.8
   sqflite: 2.4.2
   sqflite_common_ffi: 2.3.6
@@ -37,6 +43,8 @@ flutter:
   assets:
     - backend/migrations/001_pingr.sql
     - backend/migrations/002_conversations.sql
+    - backend/migrations/003_productivity_calls.sql
+    - windows/runner/resources/app_icon.ico
     - assets/emoji/
     - assets/fonts/OFL.txt
   fonts:

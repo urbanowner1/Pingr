@@ -253,8 +253,7 @@ class CloudStore extends ChatStore {
             '23505' => 'Имя пользователя уже занято',
             '42501' =>
               'Доступ запрещён. Войдите снова или выберите свой диалог.',
-            'PGRST202' =>
-              'На сервере не хватает обновления Pingr. Нужна миграция 002_conversations.sql.',
+            'PGRST202' => 'На сервере требуется обновление схемы Pingr.',
             'over_email_send_rate_limit' =>
               'Лимит писем. Повторите позже или настройте почту проекта.',
             _ =>
@@ -510,10 +509,37 @@ class CloudStore extends ChatStore {
 
   static String _encodePath(String path) =>
       path.split('/').map(Uri.encodeComponent).join('/');
+  File _cacheFile(String relative) {
+    if (_actor == null) throw const FormatException('Войдите в профиль');
+    if (!RegExp(
+      r'^[0-9]{1,18}/[a-fA-F0-9-]{36}/[a-fA-F0-9-]{36}/[A-Za-z0-9._-]{1,220}$',
+    ).hasMatch(relative))
+      throw const FormatException('Некорректный путь вложения');
+    final parts = relative.split('/');
+    if (parts.last == '.' || parts.last == '..')
+      throw const FormatException('Некорректный путь вложения');
+    return File(
+      p.joinAll([root.path, '$_actor', ...parts.take(3), 'f-${parts.last}']),
+    );
+  }
+
+  @override
+  Future<File?> cachedAttachment(String relative) async {
+    final file = _cacheFile(relative);
+    return await file.exists() ? file : null;
+  }
+
   @override
   Future<File> attachment(String relative) async {
     if (_actor == null)
       throw const FormatException('Войдите в облачный профиль');
+    final cached = await cachedAttachment(relative);
+    if (cached != null) {
+      try {
+        await cached.setLastModified(DateTime.now());
+      } on FileSystemException {}
+      return cached;
+    }
     final segments = relative.split('/');
     if (segments.length != 4 ||
         segments.any(
@@ -525,11 +551,34 @@ class CloudStore extends ChatStore {
       'GET',
       '/storage/v1/object/authenticated/pingr-files/${_encodePath(relative)}',
     );
-    final target = File(p.joinAll([root.path, '$_actor', ...segments]));
+    if (r.bytes.length > 10 * 1024 * 1024)
+      throw const FormatException('Вложение превышает 10 МБ');
+    final target = _cacheFile(relative);
     await target.parent.create(recursive: true);
-    await target.writeAsBytes(r.bytes, flush: true);
-    return target;
+    final partial = File(
+      '${target.path}.${Random.secure().nextInt(1 << 32)}.part',
+    );
+    try {
+      await partial.writeAsBytes(r.bytes, flush: true);
+      try {
+        await partial.rename(target.path);
+      } on FileSystemException {
+        if (!await target.exists()) rethrow;
+      }
+      return target;
+    } finally {
+      if (await partial.exists()) await partial.delete();
+    }
   }
+
+  Future<dynamic> featureRpc(
+    String name, [
+    Map<String, Object?> body = const {},
+  ]) => _rpc(name, body);
+  Future<List<Map<String, dynamic>>> events() async =>
+      (await _rpc('events') as List)
+          .map((v) => Map<String, dynamic>.from(v as Map))
+          .toList();
 
   @override
   Future<void> editMessage(

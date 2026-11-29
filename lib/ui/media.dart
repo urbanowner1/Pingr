@@ -112,15 +112,21 @@ class WavePainter extends CustomPainter {
       old.progress != progress || old.bars != bars || old.color != color;
 }
 
+AudioPlayer? _currentVoicePlayer;
+
 class VoicePlayer extends StatefulWidget {
   final ChatStore store;
   final String path;
   final Color color;
+  final String? localPath;
+  final bool autoLoad;
   const VoicePlayer({
     super.key,
     required this.store,
     required this.path,
     required this.color,
+    this.localPath,
+    this.autoLoad = false,
   });
   @override
   State<VoicePlayer> createState() => _VoicePlayerState();
@@ -134,17 +140,45 @@ class _VoicePlayerState extends State<VoicePlayer> {
   bool playing = false, busy = false;
   double speed = 1;
   final subscriptions = <StreamSubscription>[];
-  Future<File> load() => loading ??= widget.store
-      .attachment(widget.path)
-      .then((f) async {
-        final next = VoiceWave.parse(await f.readAsBytes());
-        if (mounted) setState(() => wave = next);
-        return f;
-      })
-      .catchError((Object e) {
-        loading = null;
-        throw e;
-      });
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_warm());
+  }
+
+  @override
+  void didUpdateWidget(VoicePlayer old) {
+    super.didUpdateWidget(old);
+    if (!old.autoLoad && widget.autoLoad) unawaited(_warm());
+  }
+
+  Future<void> _warm() async {
+    try {
+      if (widget.localPath != null || widget.autoLoad) {
+        await load();
+      } else {
+        final file = await widget.store.cachedAttachment(widget.path);
+        if (file != null) {
+          final value = VoiceWave.parse(await file.readAsBytes());
+          if (mounted) setState(() => wave = value);
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<File> load() => loading ??=
+      (widget.localPath == null
+              ? widget.store.attachment(widget.path)
+              : Future.value(File(widget.localPath!)))
+          .then((f) async {
+            final next = VoiceWave.parse(await f.readAsBytes());
+            if (mounted) setState(() => wave = next);
+            return f;
+          })
+          .catchError((Object e) {
+            loading = null;
+            throw e;
+          });
   Future<void> toggle() async {
     if (busy) return;
     setState(() => busy = true);
@@ -173,6 +207,10 @@ class _VoicePlayerState extends State<VoicePlayer> {
       } else {
         final file = await load();
         if (!mounted) return;
+        if (_currentVoicePlayer != null &&
+            !identical(_currentVoicePlayer, player))
+          await _currentVoicePlayer!.pause();
+        _currentVoicePlayer = player;
         if (player!.state == PlayerState.paused) {
           await player!.resume();
         } else {
@@ -192,6 +230,7 @@ class _VoicePlayerState extends State<VoicePlayer> {
     for (final s in subscriptions) {
       s.cancel();
     }
+    if (identical(_currentVoicePlayer, player)) _currentVoicePlayer = null;
     player?.dispose();
     super.dispose();
   }
@@ -265,11 +304,8 @@ class _VoicePlayerState extends State<VoicePlayer> {
         ),
         TextButton(
           onPressed: () async {
-            final next = speed == 1
-                ? 1.5
-                : speed == 1.5
-                ? 2.0
-                : 1.0;
+            final speeds = [.75, 1.0, 1.25, 1.5, 2.0];
+            final next = speeds[(speeds.indexOf(speed) + 1) % speeds.length];
             try {
               await player?.setPlaybackRate(next);
               if (mounted) setState(() => speed = next);
@@ -538,5 +574,59 @@ class _MediaGalleryState extends State<MediaGallery> {
         },
       ),
     ),
+  );
+}
+
+class PhotoAttachment extends StatefulWidget {
+  final ChatStore store;
+  final String path;
+  final bool autoLoad;
+  final VoidCallback open;
+  const PhotoAttachment({
+    super.key,
+    required this.store,
+    required this.path,
+    required this.autoLoad,
+    required this.open,
+  });
+  @override
+  State<PhotoAttachment> createState() => _PhotoAttachmentState();
+}
+
+class _PhotoAttachmentState extends State<PhotoAttachment> {
+  late Future<File?> future = widget.autoLoad
+      ? widget.store.attachment(widget.path)
+      : widget.store.cachedAttachment(widget.path);
+  @override
+  void didUpdateWidget(PhotoAttachment old) {
+    super.didUpdateWidget(old);
+    if (old.autoLoad != widget.autoLoad)
+      future = widget.autoLoad
+          ? widget.store.attachment(widget.path)
+          : widget.store.cachedAttachment(widget.path);
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<File?>(
+    future: future,
+    builder: (context, snapshot) => snapshot.hasData
+        ? Padding(
+            padding: const EdgeInsets.only(top: 6, bottom: 4),
+            child: InkWell(
+              onTap: widget.open,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Image.file(
+                  snapshot.data!,
+                  width: 240,
+                  height: 160,
+                  cacheWidth: 480,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                ),
+              ),
+            ),
+          )
+        : const SizedBox.shrink(),
   );
 }

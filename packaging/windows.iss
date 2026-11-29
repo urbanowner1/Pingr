@@ -30,7 +30,7 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 Source: "..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\Pingr"; Filename: "{app}\pingr.exe"
+Name: "{group}\Pingr"; Filename: "{app}\pingr.exe"; AppUserModelID: "com.teamurban.pingr"
 
 [Run]
 Filename: "{app}\pingr.exe"; Description: "Запустить Pingr"; Flags: nowait postinstall skipifsilent
