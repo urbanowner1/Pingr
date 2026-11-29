@@ -1,0 +1,1538 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pingr — Кроссплатформенный мессенджер нового поколения</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #050811;
+      --bg-surface: #0a1120;
+      --bg-glass: rgba(14, 23, 42, 0.75);
+      --bg-glass-elevated: rgba(22, 36, 65, 0.7);
+      --border: rgba(56, 189, 248, 0.12);
+      --border-strong: rgba(99, 102, 241, 0.35);
+      --border-subtle: rgba(255, 255, 255, 0.07);
+      --accent-blue: #2563eb;
+      --accent-indigo: #4f46e5;
+      --accent-cyan: #06b6d4;
+      --accent-glow: 0 0 35px rgba(37, 99, 235, 0.45);
+      --accent-cyan-glow: 0 0 25px rgba(6, 182, 212, 0.35);
+      --text: #f8fafc;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+      --font-mono: 'JetBrains Mono', monospace;
+      --font-sans: 'Plus Jakarta Sans', -apple-system, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+      background-image:
+        radial-gradient(ellipse 80% 50% at 50% -20%, rgba(37, 99, 235, 0.25), transparent),
+        radial-gradient(ellipse 60% 40% at 85% 60%, rgba(79, 70, 229, 0.18), transparent),
+        radial-gradient(circle 500px at 15% 80%, rgba(6, 182, 212, 0.12), transparent);
+    }
+
+    /* Декоративная фоновая сетка кибер-пространства */
+    .bg-grid {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      background-size: 40px 40px;
+      background-image: 
+        linear-gradient(to right, rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+    }
+
+    /* Навигационная панель */
+    header {
+      position: sticky;
+      top: 0;
+      background: rgba(5, 8, 17, 0.85);
+      backdrop-filter: blur(18px);
+      border-bottom: 1px solid var(--border-subtle);
+      z-index: 100;
+    }
+
+    .nav-container {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 14px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      position: relative;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      text-decoration: none;
+      color: var(--text);
+      font-weight: 800;
+      font-size: 1.25rem;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-icon-core {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #2563eb, #06b6d4);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: var(--accent-glow);
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 24px;
+      align-items: center;
+    }
+
+    .nav-links a {
+      color: var(--text-muted);
+      text-decoration: none;
+      font-size: 0.92rem;
+      font-weight: 500;
+      transition: color 0.2s ease;
+    }
+
+    .nav-links a:hover {
+      color: #38bdf8;
+    }
+
+    .nav-btn-gh {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 16px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border-subtle);
+      color: #fff !important;
+      font-size: 0.88rem;
+      font-weight: 600;
+      transition: all 0.2s ease;
+    }
+
+    .nav-btn-gh:hover {
+      background: rgba(255, 255, 255, 0.1);
+      border-color: rgba(56, 189, 248, 0.4);
+      box-shadow: 0 0 15px rgba(56, 189, 248, 0.2);
+    }
+
+    /* Основной контент */
+    .page-wrap {
+      position: relative;
+      z-index: 1;
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Hero */
+    .hero {
+      padding: 70px 0 50px;
+      text-align: center;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 16px;
+      border-radius: 99px;
+      background: rgba(37, 99, 235, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      color: #7dd3fc;
+      font-size: 0.85rem;
+      font-weight: 600;
+      margin-bottom: 24px;
+      box-shadow: 0 0 20px rgba(37, 99, 235, 0.2);
+    }
+
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #10b981;
+      box-shadow: 0 0 10px #10b981;
+    }
+
+    h1 {
+      font-size: clamp(2.5rem, 5.5vw, 4.2rem);
+      font-weight: 800;
+      letter-spacing: -0.04em;
+      line-height: 1.15;
+      margin-bottom: 20px;
+    }
+
+    .title-gradient {
+      background: linear-gradient(135deg, #60a5fa 0%, #38bdf8 50%, #c084fc 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .hero-lead {
+      max-width: 760px;
+      margin: 0 auto 36px;
+      font-size: 1.12rem;
+      color: var(--text-muted);
+      line-height: 1.65;
+    }
+
+    /* Кнопки Hero */
+    .hero-btn-row {
+      display: flex;
+      gap: 16px;
+      justify-content: center;
+      align-items: center;
+      flex-wrap: wrap;
+      margin-bottom: 60px;
+    }
+
+    .action-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 13px 26px;
+      border-radius: 10px;
+      font-size: 0.96rem;
+      font-weight: 700;
+      text-decoration: none;
+      white-space: nowrap;
+      min-width: fit-content;
+      cursor: pointer;
+      transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .btn-solid-blue {
+      background: linear-gradient(135deg, #2563eb, #1d4ed8);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      box-shadow: var(--accent-glow);
+    }
+
+    .btn-solid-blue:hover {
+      background: linear-gradient(135deg, #3b82f6, #2563eb);
+      transform: translateY(-2px);
+      box-shadow: 0 0 45px rgba(37, 99, 235, 0.65);
+    }
+
+    .btn-glass-subtle {
+      background: var(--bg-glass);
+      color: #f8fafc;
+      border: 1px solid var(--border);
+      backdrop-filter: blur(10px);
+    }
+
+    .btn-glass-subtle:hover {
+      background: var(--bg-glass-elevated);
+      border-color: rgba(56, 189, 248, 0.4);
+      transform: translateY(-2px);
+      box-shadow: var(--accent-cyan-glow);
+    }
+
+    /* Блок загрузок */
+    .downloads-wrapper {
+      margin-bottom: 80px;
+    }
+
+    .downloads-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 20px;
+    }
+
+    .download-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      padding: 28px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      transition: all 0.2s ease;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .download-card::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, rgba(56, 189, 248, 0.5), transparent);
+    }
+
+    .download-card:hover {
+      border-color: rgba(56, 189, 248, 0.4);
+      transform: translateY(-3px);
+      box-shadow: 0 15px 35px rgba(0, 0, 0, 0.5), 0 0 25px rgba(37, 99, 235, 0.15);
+    }
+
+    .download-card-featured {
+      border-color: rgba(37, 99, 235, 0.35);
+      background: linear-gradient(180deg, rgba(14, 23, 42, 0.8) 0%, rgba(10, 17, 32, 0.95) 100%);
+    }
+
+    .download-card-top {
+      display: flex;
+      align-items: flex-start;
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+
+    .download-icon {
+      width: 48px;
+      height: 48px;
+      border-radius: 12px;
+      background: rgba(37, 99, 235, 0.15);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #38bdf8;
+      flex-shrink: 0;
+    }
+
+    .download-info h3 {
+      font-size: 1.2rem;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    .download-info p {
+      color: var(--text-muted);
+      font-size: 0.88rem;
+    }
+
+    .download-specs {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 0.84rem;
+      color: var(--text-dim);
+      margin-bottom: 24px;
+      border-top: 1px solid var(--border-subtle);
+      padding-top: 16px;
+    }
+
+    .download-specs li {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .download-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 12px 20px;
+      border-radius: 8px;
+      font-size: 0.92rem;
+      font-weight: 700;
+      text-decoration: none;
+      transition: all 0.2s ease;
+    }
+
+    .download-btn-primary {
+      background: linear-gradient(135deg, #2563eb, #1d4ed8);
+      color: #fff;
+      box-shadow: 0 4px 18px var(--accent-glow);
+    }
+
+    .download-btn-primary:hover {
+      background: linear-gradient(135deg, #3b82f6, #2563eb);
+      box-shadow: 0 0 30px rgba(37, 99, 235, 0.6);
+    }
+
+    .download-btn-secondary {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+
+    .download-btn-secondary:hover {
+      background: rgba(255, 255, 255, 0.09);
+      border-color: rgba(56, 189, 248, 0.4);
+      color: #38bdf8;
+    }
+
+    /* Живой интерактивный макет с неоновой рамкой */
+    .viewport-frame {
+      border: 1px solid var(--border-strong);
+      border-radius: 16px;
+      background: #080d1a;
+      overflow: hidden;
+      box-shadow: 0 25px 70px rgba(0, 0, 0, 0.85), 0 0 30px rgba(37, 99, 235, 0.15);
+      margin-bottom: 90px;
+    }
+
+    .frame-bar {
+      height: 42px;
+      background: #0a1122;
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 18px;
+    }
+
+    .traffic-lights {
+      display: flex;
+      gap: 7px;
+    }
+
+    .tl-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+    }
+    .tl-red { background: #ef4444; }
+    .tl-yellow { background: #f59e0b; }
+    .tl-green { background: #10b981; }
+
+    .window-title {
+      font-size: 0.8rem;
+      color: var(--text-dim);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Мокап приложения */
+    .app-viewport-inner {
+      display: grid;
+      grid-template-columns: 56px 290px 1fr;
+      min-height: 590px;
+      background: #060a14;
+    }
+
+    @media (max-width: 920px) {
+      .app-viewport-inner {
+        grid-template-columns: 1fr;
+      }
+      .col-left-dock, .col-chats-sidebar {
+        display: none;
+      }
+    }
+
+    /* Док быстрого переключения */
+    .col-left-dock {
+      background: #05070f;
+      border-right: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+      padding: 16px 0;
+    }
+
+    .dock-top-cluster {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      align-items: center;
+    }
+
+    .dock-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-dim);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .dock-btn:hover {
+      background: rgba(255, 255, 255, 0.06);
+      color: #38bdf8;
+    }
+
+    /* Сайдбар со списком чатов */
+    .col-chats-sidebar {
+      background: #080e1c;
+      border-right: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .chats-top-section {
+      padding: 16px;
+    }
+
+    .chats-header-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+
+    .chats-header-row h3 {
+      font-size: 1.05rem;
+      font-weight: 700;
+    }
+
+    .compose-action-btn {
+      width: 30px;
+      height: 30px;
+      border-radius: 6px;
+      background: #111a2f;
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-muted);
+    }
+
+    .search-input-frame {
+      background: #0d162b;
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 8px 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.82rem;
+      color: var(--text-dim);
+      margin-bottom: 12px;
+    }
+
+    .filter-tabs-row {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 16px;
+    }
+
+    .tab-item {
+      font-size: 0.76rem;
+      padding: 4px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--border-subtle);
+      background: #0d162b;
+      color: var(--text-muted);
+    }
+
+    .tab-item.active {
+      background: #192742;
+      color: #fff;
+      border-color: rgba(56, 189, 248, 0.35);
+    }
+
+    .active-chat-card {
+      background: #13213a;
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .chat-icon-square {
+      width: 36px;
+      height: 36px;
+      border-radius: 8px;
+      background: var(--accent-blue);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      box-shadow: 0 0 12px rgba(37, 99, 235, 0.4);
+    }
+
+    .chat-text-details h5 {
+      font-size: 0.9rem;
+      font-weight: 700;
+    }
+
+    .chat-text-details span {
+      font-size: 0.74rem;
+      color: var(--text-dim);
+    }
+
+    .account-strip {
+      padding: 12px 16px;
+      border-top: 1px solid var(--border-subtle);
+      background: #050812;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .account-meta-flex {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .account-avatar-pill {
+      width: 32px;
+      height: 32px;
+      border-radius: 6px;
+      background: #2563eb;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.88rem;
+      font-weight: 700;
+    }
+
+    /* Окно диалога */
+    .col-dialog-main {
+      background: radial-gradient(circle at 60% 25%, #0e1e3b 0%, #060a14 100%);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+    }
+
+    .dialog-header {
+      padding: 14px 22px;
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: rgba(8, 14, 28, 0.75);
+      backdrop-filter: blur(10px);
+    }
+
+    .dialog-recipient-info {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .dialog-recipient-info h4 {
+      font-size: 0.96rem;
+      font-weight: 700;
+    }
+
+    .dialog-recipient-info p {
+      font-size: 0.74rem;
+      color: var(--text-dim);
+    }
+
+    .dialog-header-icons {
+      display: flex;
+      gap: 16px;
+      color: var(--text-muted);
+    }
+
+    .messages-canvas {
+      flex: 1;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      align-items: flex-end;
+      gap: 10px;
+    }
+
+    /* Бабблы сообщений со скриншота */
+    .bubble-unit {
+      background: #1d4ed8;
+      color: #ffffff;
+      padding: 10px 16px;
+      border-radius: 16px 16px 4px 16px;
+      font-size: 0.92rem;
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 12px;
+      max-width: 440px;
+      box-shadow: 0 4px 15px rgba(0, 0, 0, 0.35);
+    }
+
+    .bubble-unit.bubble-short {
+      border-radius: 12px 12px 4px 12px;
+      padding: 6px 14px;
+      font-size: 0.86rem;
+    }
+
+    .bubble-timestamp {
+      font-size: 0.68rem;
+      color: #93c5fd;
+      white-space: nowrap;
+    }
+
+    /* Нижняя панель */
+    .dialog-input-area {
+      background: #070c17;
+      border-top: 1px solid var(--border-subtle);
+    }
+
+    .conn-status-bar {
+      padding: 4px 22px;
+      font-size: 0.72rem;
+      color: #475569;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .conn-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #10b981;
+      box-shadow: 0 0 6px #10b981;
+    }
+
+    .input-field-bar {
+      padding: 12px 22px 16px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .simulated-text-input {
+      flex: 1;
+      background: #0d162a;
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 10px 16px;
+      color: var(--text-dim);
+      font-size: 0.88rem;
+    }
+
+    /* Секции контента */
+    .section-headline-box {
+      margin-bottom: 36px;
+    }
+
+    .section-badge-sub {
+      display: inline-block;
+      font-size: 0.8rem;
+      color: #38bdf8;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-bottom: 6px;
+    }
+
+    .section-title {
+      font-size: 2rem;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      margin-bottom: 8px;
+    }
+
+    .section-description {
+      color: var(--text-muted);
+      font-size: 1rem;
+      max-width: 650px;
+    }
+
+    /* Инфокарточки */
+    .cards-matrix-4 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+      gap: 20px;
+      margin-bottom: 80px;
+    }
+
+    .matrix-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 26px;
+      transition: all 0.2s ease;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .matrix-card::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, rgba(56, 189, 248, 0.4), transparent);
+    }
+
+    .matrix-card:hover {
+      border-color: rgba(56, 189, 248, 0.35);
+      transform: translateY(-3px);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+    }
+
+    .matrix-card-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 10px;
+      background: rgba(37, 99, 235, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 18px;
+      color: #60a5fa;
+    }
+
+    .matrix-card h3 {
+      font-size: 1.15rem;
+      font-weight: 700;
+      margin-bottom: 10px;
+    }
+
+    .matrix-card p {
+      color: var(--text-muted);
+      font-size: 0.92rem;
+      line-height: 1.6;
+    }
+
+    /* Таблица 37 параметров кастомизации */
+    .specs-panel {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      padding: 32px;
+      margin-bottom: 80px;
+    }
+
+    .styled-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 20px;
+      font-size: 0.92rem;
+    }
+
+    .styled-table th, .styled-table td {
+      padding: 14px 18px;
+      text-align: left;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .styled-table th {
+      color: #38bdf8;
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    .styled-table td {
+      color: var(--text-muted);
+    }
+
+    .styled-table td strong {
+      color: #fff;
+    }
+
+    /* Блок архитектуры и схемы данных */
+    .architecture-matrix {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 20px;
+      margin-bottom: 80px;
+    }
+
+    .arch-box {
+      background: linear-gradient(180deg, rgba(14, 23, 42, 0.7) 0%, rgba(10, 17, 32, 0.9) 100%);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 28px;
+    }
+
+    .arch-box h3 {
+      font-size: 1.2rem;
+      font-weight: 700;
+      margin-bottom: 14px;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .arch-flow-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      margin-bottom: 12px;
+      font-size: 0.9rem;
+      color: var(--text-muted);
+    }
+
+    .flow-bullet {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #38bdf8;
+      margin-top: 8px;
+      flex-shrink: 0;
+    }
+
+    /* Терминал сборки */
+    .cli-terminal {
+      background: #03060c;
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      border-radius: 12px;
+      overflow: hidden;
+      margin-bottom: 80px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+    }
+
+    .cli-bar {
+      background: #070d18;
+      border-bottom: 1px solid var(--border-subtle);
+      padding: 12px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .cli-body {
+      padding: 26px;
+      overflow-x: auto;
+      font-size: 0.9rem;
+      line-height: 1.75;
+    }
+
+    .cli-body code {
+      color: #38bdf8;
+      display: block;
+    }
+
+    .cli-body .cmnt {
+      color: var(--text-dim);
+    }
+
+    /* Соавторы */
+    .contributors-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 20px;
+      margin-bottom: 80px;
+    }
+
+    .author-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 22px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      transition: border-color 0.2s ease;
+    }
+
+    .author-card:hover {
+      border-color: rgba(56, 189, 248, 0.4);
+    }
+
+    .author-badge {
+      width: 48px;
+      height: 48px;
+      border-radius: 12px;
+      background: #0d162a;
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      color: #fff;
+      font-size: 1rem;
+    }
+
+    .author-info h4 {
+      font-size: 1rem;
+      font-weight: 700;
+    }
+
+    .author-info p {
+      font-size: 0.82rem;
+      color: var(--text-dim);
+    }
+
+    /* Футер */
+    footer {
+      border-top: 1px solid var(--border-subtle);
+      padding: 40px 0;
+      background: #04060c;
+      color: var(--text-dim);
+      font-size: 0.88rem;
+    }
+
+    .footer-flex {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 20px;
+    }
+
+    .footer-flex a {
+      color: var(--text-muted);
+      text-decoration: none;
+      transition: color 0.15s ease;
+    }
+
+    .footer-flex a:hover {
+      color: #38bdf8;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="bg-grid"></div>
+
+  <!-- Верхняя навигационная панель -->
+  <header>
+    <div class="nav-container">
+      <a href="#" class="brand">
+        <div class="brand-icon-core">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+          </svg>
+        </div>
+        <span>Pingr</span>
+      </a>
+
+      <div class="nav-links">
+        <a href="#downloads">Скачать</a>
+        <a href="#preview">Интерфейс</a>
+        <a href="#features">Возможности</a>
+        <a href="#customization">37 настроек</a>
+        <a href="#architecture">Архитектура</a>
+        <a href="#build">Сборка</a>
+        <a href="#contributors">Команда</a>
+        <a href="https://github.com/urbanowner1/Pingr" target="_blank" rel="noopener noreferrer" class="nav-btn-gh">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/>
+          </svg>
+          <span>urbanowner1/Pingr</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <div class="page-wrap">
+
+    <!-- Hero-блок -->
+    <section class="hero">
+      <div class="status-pill mono">
+        <span class="pulse-dot"></span>
+        <span>Версия 1.0.0 • Сборка 10 • com.teamurban.pingr</span>
+      </div>
+
+      <h1>
+        Клиент обмена сообщениями<br>
+        <span class="title-gradient">с тотальной кастомизацией</span>
+      </h1>
+
+      <p class="hero-lead">
+        Нативное десктопное и мобильное приложение на Flutter. Локальный кэш на SQLite для мгновенного отклика оффлайн, серверная инфраструктура Supabase и 37 параметров визуального оформления.
+      </p>
+
+      <div class="hero-btn-row">
+        <a href="#downloads" class="action-btn btn-solid-blue">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
+          <span>Скачать клиент</span>
+        </a>
+
+        <a href="#build" class="action-btn btn-glass-subtle mono">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="4 17 10 11 4 5"></polyline>
+            <line x1="12" y1="19" x2="20" y2="19"></line>
+          </svg>
+          <span>Собрать из исходников</span>
+        </a>
+      </div>
+    </section>
+
+    <!-- Секция загрузки релизов -->
+    <section id="downloads" class="downloads-wrapper">
+      <div class="section-headline-box" style="text-align: center; margin-bottom: 40px;">
+        <span class="section-badge-sub">DOWNLOAD RELEASES</span>
+        <h2 class="section-title">Готовые сборки Pingr v1.0.0</h2>
+        <p class="section-description" style="margin: 0 auto;">Выберите подходящую сборку для Windows или Android</p>
+      </div>
+
+      <div class="downloads-grid">
+        <!-- Windows Setup -->
+        <div class="download-card download-card-featured">
+          <div>
+            <div class="download-card-top">
+              <div class="download-icon">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                  <line x1="3" y1="9" x2="21" y2="9"></line>
+                  <line x1="9" y1="21" x2="9" y2="9"></line>
+                </svg>
+              </div>
+              <div class="download-info">
+                <h3>Windows Installer</h3>
+                <p>Установщик для десктопа</p>
+              </div>
+            </div>
+
+            <ul class="download-specs mono">
+              <li>✓ Архитектура: Windows x64</li>
+              <li>✓ Формат: Исполняемый Setup (.exe)</li>
+              <li>✓ Интеграция в систему и меню Пуск</li>
+            </ul>
+          </div>
+
+          <a href="https://github.com/urbanowner1/Pingr/releases/download/v1.0.0/Pingr-Setup.exe" class="download-btn download-btn-primary">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span>Pingr-Setup.exe</span>
+          </a>
+        </div>
+
+        <!-- Android APK -->
+        <div class="download-card">
+          <div>
+            <div class="download-card-top">
+              <div class="download-icon" style="color: #10b981; border-color: rgba(16, 185, 129, 0.3); background: rgba(16, 185, 129, 0.1);">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect>
+                  <line x1="12" y1="18" x2="12.01" y2="18"></line>
+                </svg>
+              </div>
+              <div class="download-info">
+                <h3>Android APK</h3>
+                <p>Мобильный пакет для смартфонов</p>
+              </div>
+            </div>
+
+            <ul class="download-specs mono">
+              <li>✓ Архитектура: ARM64</li>
+              <li>✓ Совместимость: Android 6.0+</li>
+              <li>✓ Пакет: com.teamurban.pingr</li>
+            </ul>
+          </div>
+
+          <a href="https://github.com/urbanowner1/Pingr/releases/download/v1.0.0/Pingr-Android-arm64.apk" class="download-btn download-btn-secondary">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span>Pingr-Android-arm64.apk</span>
+          </a>
+        </div>
+
+        <!-- Windows Portable -->
+        <div class="download-card">
+          <div>
+            <div class="download-card-top">
+              <div class="download-icon" style="color: #c084fc; border-color: rgba(192, 132, 252, 0.3); background: rgba(192, 132, 252, 0.1);">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+                  <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
+                  <line x1="12" y1="22.08" x2="12" y2="12"></line>
+                </svg>
+              </div>
+              <div class="download-info">
+                <h3>Windows Portable</h3>
+                <p>Портативная версия без установки</p>
+              </div>
+            </div>
+
+            <ul class="download-specs mono">
+              <li>✓ Архитектура: Windows x64</li>
+              <li>✓ Формат: ZIP-архив</li>
+              <li>✓ Запуск с любого накопителя / флешки</li>
+            </ul>
+          </div>
+
+          <a href="https://github.com/urbanowner1/Pingr/releases/download/v1.0.0/Pingr-Windows.zip" class="download-btn download-btn-secondary">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span>Pingr-Windows.zip</span>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- Точный макет интерфейса по реальному скриншоту приложения -->
+    <section id="preview" class="viewport-frame">
+      <div class="frame-bar">
+        <div class="traffic-lights">
+          <div class="tl-dot tl-red"></div>
+          <div class="tl-dot tl-yellow"></div>
+          <div class="tl-dot tl-green"></div>
+        </div>
+        <div class="window-title mono">
+          <span>Pingr Desktop Workspace</span>
+          <span>•</span>
+          <span>Windows x64 / Android ARM64</span>
+        </div>
+        <div style="width: 50px;"></div>
+      </div>
+
+      <div class="app-viewport-inner">
+        <!-- 1. Крайний левый док быстрого вызова -->
+        <div class="col-left-dock">
+          <div class="dock-top-cluster">
+            <div class="brand-icon-core" style="width: 30px; height: 30px; border-radius: 6px;">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+            </div>
+            <div class="dock-btn">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+            </div>
+            <div class="dock-btn">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. Сайдбар списка чатов -->
+        <div class="col-chats-sidebar">
+          <div class="chats-top-section">
+            <div class="chats-header-row">
+              <h3>Сообщения</h3>
+              <div class="compose-action-btn">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"></path></svg>
+              </div>
+            </div>
+
+            <div class="search-input-frame">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+              <span>Поиск чатов и сообщений</span>
+            </div>
+
+            <div class="filter-tabs-row">
+              <div class="tab-item active">Все</div>
+              <div class="tab-item">Новые</div>
+              <div class="tab-item">Заметки</div>
+            </div>
+
+            <div class="active-chat-card">
+              <div class="chat-icon-square">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>
+              </div>
+              <div class="chat-text-details">
+                <h5>Избранное</h5>
+                <span>Pingr</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="account-strip">
+            <div class="account-meta-flex">
+              <div class="account-avatar-pill">R</div>
+              <div>
+                <div style="font-size: 0.85rem; font-weight: 700;">ruban</div>
+                <div style="font-size: 0.72rem; color: var(--text-dim);">@ruban</div>
+              </div>
+            </div>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-dim)" stroke-width="2"><polyline points="7 15 12 20 17 15"></polyline><polyline points="7 9 12 4 17 9"></polyline></svg>
+          </div>
+        </div>
+
+        <!-- 3. Панель диалога (без артефактов и с ровным статусом) -->
+        <div class="col-dialog-main">
+          <div class="dialog-header">
+            <div class="dialog-recipient-info">
+              <div class="chat-icon-square" style="width: 32px; height: 32px; border-radius: 6px;">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>
+              </div>
+              <div>
+                <h4>Избранное</h4>
+                <p>Личные заметки</p>
+              </div>
+            </div>
+
+            <div class="dialog-header-icons">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+            </div>
+          </div>
+
+          <!-- Область бабблов сообщений -->
+          <div class="messages-canvas">
+            <div class="bubble-unit">
+              <span>Твой хороший мессенджер только здесь</span>
+              <span class="bubble-timestamp">09:36</span>
+            </div>
+
+            <div class="bubble-unit bubble-short">
+              <span>Pingr</span>
+              <span class="bubble-timestamp">09:37</span>
+            </div>
+          </div>
+
+          <!-- Нижняя панель ввода со статусом соединения -->
+          <div class="dialog-input-area">
+            <div class="conn-status-bar mono">
+              <span class="conn-dot"></span>
+              <span>Соединение установлено</span>
+            </div>
+
+            <div class="input-field-bar">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--text-dim)" stroke-width="2" style="cursor: pointer;"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path></svg>
+              <div class="simulated-text-input">Сообщение</div>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--text-dim)" stroke-width="2" style="cursor: pointer;"><circle cx="12" cy="12" r="10"></circle><path d="M8 14s1.5 2 4 2 4-2 4-2"></path><line x1="9" y1="9" x2="9.01" y2="9"></line><line x1="15" y1="9" x2="15.01" y2="9"></line></svg>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent-blue)" stroke-width="2" style="cursor: pointer;"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Сетка базовых возможностей -->
+    <section id="features" class="section-headline-box">
+      <span class="section-badge-sub">CORE FEATURES</span>
+      <h2 class="section-title">Фундаментальные возможности клиента</h2>
+      <p class="section-description">Полный стек для быстрого и независимого общения без перегруженного кода.</p>
+    </section>
+
+    <div class="cards-matrix-4">
+      <div class="matrix-card">
+        <div class="matrix-card-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"></ellipse><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path></svg>
+        </div>
+        <h3>Автономный SQLite кэш</h3>
+        <p>Использует <code>sqflite</code> на смартфонах и прямой C-бинд <code>sqflite_common_ffi</code> на Windows. Локальные профили и настройки хранятся на устройстве. Облачная переписка требует подключения к интернету.</p>
+      </div>
+
+      <div class="matrix-card">
+        <div class="matrix-card-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
+        </div>
+        <h3>Файлообмен до 10 МБ</h3>
+        <p>Загрузка документов, изображений и архивов в защищённое изолированное хранилище Supabase Storage с генерацией безопасных ссылок.</p>
+      </div>
+
+      <div class="matrix-card">
+        <div class="matrix-card-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+        </div>
+        <h3>Менеджер профилей</h3>
+        <p>Поддержка нескольких аккаунтов на одном устройстве. Сессионные токены сохраняются в нативном защищённом хранилище ОС.</p>
+      </div>
+
+      <div class="matrix-card">
+        <div class="matrix-card-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>
+        </div>
+        <h3>Собственный сетевой слой</h3>
+        <p>Прямой REST и RPC стек поверх HTTPS. Проверка обновлений и входящих сообщений интервальным опросом примерно раз в 3 секунды.</p>
+      </div>
+    </div>
+
+    <!-- Детальный разбор 37 параметров кастомизации -->
+    <section id="customization" class="specs-panel">
+      <div class="section-headline-box" style="margin-bottom: 16px;">
+        <span class="section-badge-sub">UI & BEHAVIOR TUNING</span>
+        <h2 class="section-title">37 параметров оформления и логики</h2>
+        <p class="section-description">Полный контроль над внешним видом приложения без необходимости пересборки пакета.</p>
+      </div>
+
+      <table class="styled-table">
+        <thead>
+          <tr>
+            <th>Категория конфигурации</th>
+            <th>Поддерживаемые значения</th>
+            <th>Логика применения в клиенте</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Цветовые схемы</strong></td>
+            <td>Light, Dark, True AMOLED (#000000)</td>
+            <td>Отдельная калибровка контрастности для полного отключения пикселей на OLED экранах</td>
+          </tr>
+          <tr>
+            <td><strong>Геометрия бабблов</strong></td>
+            <td>4 радиуса скругления углов, настраиваемые отступы</td>
+            <td>Регулировка радиусов отдельно для входящих и исходящих блоков переписки</td>
+          </tr>
+          <tr>
+            <td><strong>Плотность списков</strong></td>
+            <td>Compact, Standard, Comfortable</td>
+            <td>Настройка высоты тайлов чата и размерности шрифта под планшетные и десктопные дисплеи</td>
+          </tr>
+          <tr>
+            <td><strong>Палитры акцентов</strong></td>
+            <td>System Blue, Cyber Cyan, Neon Indigo, Hex-коды</td>
+            <td>Динамическая перекраска индикаторов присутствия, кнопок отправки и активных табов</td>
+          </tr>
+          <tr>
+            <td><strong>Поведение интерфейса</strong></td>
+            <td>Enter to send, оффлайн-кэш, автоскролл</td>
+            <td>Управление клавиатурными шорткатами десктопной версии и поведением фокуса</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- Архитектурный обзор -->
+    <section id="architecture" class="section-headline-box">
+      <span class="section-badge-sub">SYSTEM DESIGN</span>
+      <h2 class="section-title">Архитектура и потоки данных</h2>
+      <p class="section-description">Сбалансированное разделение обязанностей между клиентом и бэкенд-сервисом.</p>
+    </section>
+
+    <div class="architecture-matrix">
+      <div class="arch-box">
+        <h3>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+          <span>Клиентский уровень</span>
+        </h3>
+        <div class="arch-flow-item">
+          <span class="flow-bullet"></span>
+          <span><strong>Flutter SDK (Dart)</strong> — единая компиляция под архитектуры Windows x64 и Android ARM64.</span>
+        </div>
+        <div class="arch-flow-item">
+          <span class="flow-bullet"></span>
+          <span><strong>Material 3 & Cupertino</strong> — адаптивные элементы управления с нативным рендерингом через Impeller/Skia.</span>
+        </div>
+        <div class="arch-flow-item">
+          <span class="flow-bullet"></span>
+          <span><strong>Локальное состояние</strong> — кэширование параметров оформления во встроенное хранилище устройства.</span>
+        </div>
+      </div>
+
+      <div class="arch-box">
+        <h3>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path><line x1="4" y1="22" x2="4" y2="15"></line></svg>
+          <span>Серверный уровень</span>
+        </h3>
+        <div class="arch-flow-item">
+          <span class="flow-bullet"></span>
+          <span><strong>Supabase PostgreSQL</strong> — реляционное хранение профилей, метаданных бесед и истории сообщений.</span>
+        </div>
+        <div class="arch-flow-item">
+          <span class="flow-bullet"></span>
+          <span><strong>Supabase Storage</strong> — изолированное хранилище файлов и медиа-вложений объёмом до 10 МБ.</span>
+        </div>
+        <div class="arch-flow-item">
+          <span class="flow-bullet"></span>
+          <span><strong>Supabase Auth</strong> — регистрация, генерация токенов доступа и управление активными сессиями.</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Интерактивный CLI-блок сборки -->
+    <section id="build" class="cli-terminal">
+      <div class="cli-bar">
+        <div class="traffic-lights">
+          <div class="tl-dot tl-red"></div>
+          <div class="tl-dot tl-yellow"></div>
+          <div class="tl-dot tl-green"></div>
+        </div>
+        <div class="mono" style="font-size: 0.8rem; color: var(--text-dim);">
+          Сборка и развёртывание из исходников • Flutter 3.x
+        </div>
+        <div class="mono" style="font-size: 0.75rem; color: #10b981;">config/local.json</div>
+      </div>
+
+      <div class="cli-body mono">
+        <span class="cmnt"># 1. Склонируйте репозиторий и перейдите в корень:</span>
+        <code>git clone https://github.com/urbanowner1/Pingr.git</code>
+        <code>cd Pingr</code>
+        <br>
+        <span class="cmnt"># 2. Создайте файл конфигурации с вашими ключами Supabase:</span>
+        <code>cp config/example.json config/local.json</code>
+        <span class="cmnt"># Заполните в config/local.json поля PINGR_SUPABASE_URL и PINGR_SUPABASE_PUBLIC_KEY</span>
+        <br>
+        <span class="cmnt"># 3. Загрузите необходимые зависимости Dart:</span>
+        <code>flutter pub get</code>
+        <br>
+        <span class="cmnt"># 4. Сборка и запуск под Windows x64:</span>
+        <code>flutter run -d windows --dart-define-from-file=config/local.json</code>
+        <br>
+        <span class="cmnt"># Сборка и запуск на подключенном смартфоне Android:</span>
+        <code>flutter run -d &lt;device-id&gt; --dart-define-from-file=config/local.json</code>
+      </div>
+    </section>
+
+    <!-- Соавторы проекта -->
+    <section id="contributors" class="section-headline-box">
+      <span class="section-badge-sub">CONTRIBUTORS</span>
+      <h2 class="section-title">Команда проекта</h2>
+      <p class="section-description">Распределение задач при проектировании архитектуры и клиентской части.</p>
+    </section>
+
+    <div class="contributors-row">
+      <div class="author-card">
+        <div class="author-badge" style="background: linear-gradient(135deg, #ec4899, #8b5cf6);">UO</div>
+        <div class="author-info">
+          <h4>urbanowner1</h4>
+          <p>Автор проекта и системная архитектура</p>
+        </div>
+      </div>
+
+      <div class="author-card">
+        <div class="author-badge" style="background: linear-gradient(135deg, #10b981, #06b6d4);">GPT</div>
+        <div class="author-info">
+          <h4>ChatGPT (OpenAI)</h4>
+          <p>Клиентская логика и Flutter Core</p>
+        </div>
+      </div>
+
+      <div class="author-card">
+        <div class="author-badge" style="background: linear-gradient(135deg, #3b82f6, #a855f7);">GEM</div>
+        <div class="author-info">
+          <h4>Gemini (Google)</h4>
+          <p>Веб-дизайн и фронтенд лендинга</p>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Футер -->
+  <footer>
+    <div class="page-wrap footer-flex">
+      <div>
+        <strong>Pingr</strong> — открытый прототип мессенджера: код под лицензией MIT, изображения Apple Emoji — на отдельных условиях upstream. Исходный код доступен в репозитории <a href="https://github.com/urbanowner1/Pingr" target="_blank" rel="noopener noreferrer">urbanowner1/Pingr</a>.
+      </div>
+      <div class="mono" style="font-size: 0.8rem; color: var(--text-dim);">
+        com.teamurban.pingr • v1.0.0
+      </div>
+    </div>
+  </footer>
+
+</body>
+</html>
