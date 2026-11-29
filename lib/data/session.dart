@@ -152,18 +152,29 @@ class Session extends ChangeNotifier {
   ChatStore beginAdditionalAccount() {
     final previous = store;
     if (previous is CloudStore) {
+      previous.suspend();
       store = previous.fork();
       _wireCloud();
     }
     return previous;
   }
 
-  void finishAdditionalAccount(ChatStore previous, int? previousActor) {
+  Future<void> finishAdditionalAccount(
+    ChatStore previous,
+    int? previousActor,
+  ) async {
     if (active?.id == previousActor) {
       if (!identical(store, previous) && store is CloudStore)
         (store as CloudStore).suspend();
       store = previous;
       _wireCloud();
+      if (previous is CloudStore && previousActor != null) {
+        final user = await previous.restoreSession(actor: previousActor);
+        if (user != null) {
+          await activate(user);
+          return;
+        }
+      }
       notifyListeners();
     } else if (previous is CloudStore) {
       previous.suspend();

@@ -115,7 +115,11 @@ class SavedSessions {
   Future<void> forget(String id) => _serial(() async {
     await vault.delete('$prefix.account.$id');
     final ids = (await _ids())..remove(id);
-    await vault.write('$prefix.index', jsonEncode(ids));
+    if (ids.isEmpty) {
+      await vault.delete('$prefix.index');
+    } else {
+      await vault.write('$prefix.index', jsonEncode(ids));
+    }
     if (await vault.read('$prefix.active') == id)
       await vault.delete('$prefix.active');
   });

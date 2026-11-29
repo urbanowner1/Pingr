@@ -9,12 +9,21 @@ import 'data/session.dart';
 import 'data/store.dart';
 import 'data/default_cloud.dart';
 import 'data/saved_sessions.dart';
+import 'data/persistence_probe.dart';
 import 'ui/auth.dart';
 import 'ui/home.dart';
 import 'ui/theme.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (args.length == 2 && args.first == '--persistence-probe') {
+    try {
+      await persistenceProbe(args[1]);
+      exit(0);
+    } catch (_) {
+      exit(1);
+    }
+  }
   if (Platform.isWindows) {
     await windowManager.ensureInitialized();
     await windowManager.waitUntilReadyToShow(
@@ -37,8 +46,8 @@ Future<void> main() async {
   });
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks([
-      'Microsoft Fluent Emoji',
-    ], await rootBundle.loadString('assets/emoji/LICENSE-fluent.txt'));
+      'Apple Emoji artwork / emoji-datasource',
+    ], await rootBundle.loadString('assets/emoji/NOTICE-apple.txt'));
   });
   if (defaultCloud.url.isEmpty || defaultCloud.publicKey.isEmpty) {
     runApp(

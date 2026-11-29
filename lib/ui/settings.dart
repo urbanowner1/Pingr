@@ -251,7 +251,9 @@ class _SettingsState extends State<SettingsScreen> {
                 ListTile(
                   leading: const Icon(CupertinoIcons.info_circle),
                   title: const Text('О Pingr'),
-                  subtitle: const Text('Версия $pingrVersion'),
+                  subtitle: const Text(
+                    'Версия $pingrVersion · сборка $pingrBuild',
+                  ),
                   trailing: const Icon(CupertinoIcons.chevron_right, size: 14),
                   onTap: () => Navigator.push(
                     context,
@@ -911,7 +913,7 @@ class _AboutPingr extends StatelessWidget {
               onTap: () => showLicensePage(
                 context: context,
                 applicationName: 'Pingr',
-                applicationVersion: pingrVersion,
+                applicationVersion: '$pingrVersion ($pingrBuild)',
               ),
             ),
           ),

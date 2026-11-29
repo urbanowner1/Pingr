@@ -54,3 +54,23 @@ $entries = @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Unin
   Where-Object { $_.PSChildName -eq 'Pingr.LocalMessenger_is1' })
 if ($entries.Count -ne 1) { throw 'Duplicate application registration' }
 Write-Output "PASS: Updated $baselineVersion to $expected in the same folder; application data and one uninstall entry preserved."
+
+
+# Exercise the actual Windows protected vault and settings files across another
+# installer overwrite. This synthetic fixture contains no live credentials.
+$env:PINGR_PERSISTENCE_PROBE_RESULT = Join-Path $env:RUNNER_TEMP 'pingr-persistence-result.json'
+function Run-PersistenceProbe($Mode) {
+  Remove-Item $env:PINGR_PERSISTENCE_PROBE_RESULT -Force -ErrorAction SilentlyContinue
+  $probe = Start-Process -FilePath $exe -ArgumentList @('--persistence-probe', $Mode) -PassThru
+  if (!$probe.WaitForExit(45000)) { $probe.Kill(); throw 'Native persistence probe timed out' }
+  $probe.WaitForExit()
+  $probe.Refresh()
+  if ($probe.ExitCode -ne 0 -or !(Test-Path $env:PINGR_PERSISTENCE_PROBE_RESULT)) { throw "Native persistence probe failed: $Mode" }
+  $result = Get-Content $env:PINGR_PERSISTENCE_PROBE_RESULT -Raw | ConvertFrom-Json
+  if (!$result.ok -or $result.mode -ne $Mode) { throw 'Invalid persistence probe result' }
+}
+Run-PersistenceProbe 'write'
+Install-Pingr (Join-Path $PWD 'dist\Pingr-Setup.exe')
+Run-PersistenceProbe 'read'
+Remove-Item Env:PINGR_PERSISTENCE_PROBE_RESULT
+Write-Output 'PASS: OS-protected account credential and appearance settings survived native process restart and installer overwrite.'

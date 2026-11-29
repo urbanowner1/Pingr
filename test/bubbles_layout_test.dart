@@ -33,8 +33,8 @@ void main() {
       expect(emojiTile('👍'), isNotNull);
       expect(emojiTile('❤️'), emojiTile('❤'));
       expect(emojiTile('❤\uFE0E'), isNull);
-      expect(emojiTile('👍🏽'), isNull);
-      expect(emojiTile('👨‍👩‍👧‍👦'), isNull);
+      expect(emojiTile('👍🏽'), isNotNull);
+      expect(emojiTile('👨‍👩‍👧‍👦'), isNotNull);
       expect(emojiOnly('😊😂'), isTrue);
       expect(emojiOnly('hello😊'), isFalse);
     },

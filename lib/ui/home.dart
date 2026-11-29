@@ -54,7 +54,7 @@ Future<void> accounts(BuildContext context) async {
       context,
       MaterialPageRoute(builder: (_) => const AuthScreen(additional: true)),
     );
-    s.finishAdditionalAccount(previous, actor);
+    await s.finishAdditionalAccount(previous, actor);
     return;
   }
   if (choice != s.active?.id) {

@@ -57,7 +57,7 @@ class _DialogState extends State<DialogScreen> {
   }
 
   bool pollingBusy = false, olderBusy = false, hasOlder = false;
-  final input = TextEditingController(),
+  final input = EmojiEditingController(),
       focus = FocusNode(),
       scroll = ScrollController();
   late Session s;
@@ -784,36 +784,41 @@ class _DialogState extends State<DialogScreen> {
                           ),
                           const SizedBox(width: 3),
                           Expanded(
-                            child: TextField(
+                            child: EmojiInput(
                               controller: input,
-                              focusNode: focus,
-                              enabled: !sending,
-                              autocorrect: s.appearance.spellCheck,
-                              enableSuggestions: s.appearance.spellCheck,
-                              keyboardType: TextInputType.multiline,
-                              textInputAction: s.appearance.sendOnEnter
-                                  ? TextInputAction.send
-                                  : TextInputAction.newline,
-                              onSubmitted: s.appearance.sendOnEnter
-                                  ? (_) => send()
-                                  : null,
-                              minLines: 1,
-                              maxLines: 5,
-                              onChanged: (value) => s.edit(actor, c.id, value),
-                              decoration: InputDecoration(
-                                hintText: 'Сообщение',
-                                isDense: true,
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 12,
+                              builder: (fieldKey) => TextField(
+                                key: fieldKey,
+                                controller: input,
+                                focusNode: focus,
+                                enabled: !sending,
+                                autocorrect: s.appearance.spellCheck,
+                                enableSuggestions: s.appearance.spellCheck,
+                                keyboardType: TextInputType.multiline,
+                                textInputAction: s.appearance.sendOnEnter
+                                    ? TextInputAction.send
+                                    : TextInputAction.newline,
+                                onSubmitted: s.appearance.sendOnEnter
+                                    ? (_) => send()
+                                    : null,
+                                minLines: 1,
+                                maxLines: 5,
+                                onChanged: (value) =>
+                                    s.edit(actor, c.id, value),
+                                decoration: InputDecoration(
+                                  hintText: 'Сообщение',
+                                  isDense: true,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 12,
+                                  ),
+                                  suffixIcon: !s.appearance.emojiButton
+                                      ? null
+                                      : action(
+                                          'Эмодзи',
+                                          CupertinoIcons.smiley,
+                                          sending ? null : chooseEmoji,
+                                        ),
                                 ),
-                                suffixIcon: !s.appearance.emojiButton
-                                    ? null
-                                    : action(
-                                        'Эмодзи',
-                                        CupertinoIcons.smiley,
-                                        sending ? null : chooseEmoji,
-                                      ),
                               ),
                             ),
                           ),
