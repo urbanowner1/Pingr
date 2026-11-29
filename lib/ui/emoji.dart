@@ -122,7 +122,7 @@ class EmojiText extends StatelessWidget {
         spans.add(
           WidgetSpan(
             alignment: PlaceholderAlignment.middle,
-            child: EmojiGlyph(glyph, size: size * 1.25),
+            child: EmojiGlyph(glyph, size: size * 1.15),
           ),
         );
       }

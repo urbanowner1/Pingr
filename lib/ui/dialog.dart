@@ -383,9 +383,7 @@ class _DialogState extends State<DialogScreen> {
                 if (m.text.isNotEmpty)
                   EmojiText(
                     visibleMessageText(m.text),
-                    size: emojiOnly(visibleMessageText(m.text))
-                        ? a.font * 2
-                        : a.font,
+                    size: a.font,
                     color: fg,
                     weight: a.boldMessages ? FontWeight.w600 : null,
                   ),

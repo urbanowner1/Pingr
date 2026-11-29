@@ -1,4 +1,4 @@
-package dev.pingr.pingr
+package com.teamurban.pingr
 
 import io.flutter.embedding.android.FlutterActivity
 

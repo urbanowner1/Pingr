@@ -15,4 +15,24 @@ void main() {
       pingrVersion,
     );
   });
+  test(
+    'Android application ID, namespace and launch activity use the requested package',
+    () {
+      final gradle = File('android/app/build.gradle.kts').readAsStringSync();
+      expect(gradle, contains('applicationId = "com.teamurban.pingr"'));
+      expect(gradle, contains('namespace = "com.teamurban.pingr"'));
+      expect(
+        File(
+          'android/app/src/main/kotlin/com/teamurban/pingr/MainActivity.kt',
+        ).readAsStringSync(),
+        contains('package com.teamurban.pingr'),
+      );
+      expect(
+        File(
+          'android/app/src/main/kotlin/dev/pingr/pingr/MainActivity.kt',
+        ).existsSync(),
+        isFalse,
+      );
+    },
+  );
 }
