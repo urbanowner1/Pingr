@@ -1,4 +1,5 @@
 import 'appearance.dart';
+import 'preference_cache.dart';
 export 'appearance.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -39,6 +40,28 @@ class Session extends ChangeNotifier {
   final unlocked = <int, User>{};
   Appearance appearance = Appearance({});
   final _drafts = <(int, int), String>{};
+  Map<String, dynamic> chatState = {};
+  Future<void> _chatWrites = Future.value();
+  PreferenceCache get _chatCache =>
+      PreferenceCache(Directory(p.join(store.root.path, 'chat-state')));
+  String folder(int chat) => chatState['folder-$chat'] as String? ?? '';
+  Future<void> setFolder(int chat, String value) async {
+    chatState['folder-$chat'] = value;
+    await _saveChatState();
+    notifyListeners();
+  }
+
+  Future<void> _saveChatState() {
+    final id = active?.id;
+    if (id == null) return Future.value();
+    final cache = _chatCache, value = Map<String, dynamic>.from(chatState);
+    final next = _chatWrites
+        .catchError((Object _) {})
+        .then((_) => cache.edit('$id', value));
+    _chatWrites = next;
+    return next;
+  }
+
   final _typing = <(int, int), Timer>{};
   final presence = ValueNotifier<int>(0);
   bool foreground = true;
@@ -65,6 +88,8 @@ class Session extends ChangeNotifier {
         presence.value++;
       });
     }
+    chatState['draft-$chat'] = appearance.keepDrafts ? value : '';
+    unawaited(_saveChatState().catchError((Object _) {}));
     presence.value++;
     if (store.isCloud) {
       _cloudTypingChat = value.isEmpty ? null : chat;
@@ -127,7 +152,18 @@ class Session extends ChangeNotifier {
       store = next;
       _wireCloud();
     }
+    await _chatWrites.catchError((Object _) {});
     final target = store;
+    chatState = Map<String, dynamic>.from(
+      (await _chatCache.read('${user.id}'))?['value'] as Map? ?? {},
+    );
+    _drafts.removeWhere((key, _) => key.$1 == user.id);
+    for (final e in chatState.entries) {
+      if (e.key.startsWith('draft-') && e.value is String) {
+        final chat = int.tryParse(e.key.substring(6));
+        if (chat != null) _drafts[(user.id, chat)] = e.value as String;
+      }
+    }
     final next = Appearance(
       target is CloudStore
           ? await target.cachedPreferences()
@@ -273,8 +309,11 @@ class Session extends ChangeNotifier {
 
   void update() {
     _preferenceGeneration++;
-    if (!appearance.keepDrafts)
+    if (!appearance.keepDrafts) {
       _drafts.removeWhere((key, value) => key.$1 == active?.id);
+      chatState.removeWhere((key, _) => key.startsWith('draft-'));
+      unawaited(_saveChatState().catchError((Object _) {}));
+    }
     notifyListeners();
   }
 

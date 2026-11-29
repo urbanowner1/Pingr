@@ -537,6 +537,50 @@ class CloudStore extends ChatStore {
   }
 
   @override
+  Future<void> editMessage(
+    int chat,
+    int actor,
+    int message,
+    String text,
+  ) async {
+    _checkActor(actor);
+    await _rpc('edit', {'p_chat': chat, 'p_message': message, 'p_text': text});
+  }
+
+  @override
+  Future<void> deleteMessage(
+    int chat,
+    int actor,
+    int message, {
+    bool everyone = false,
+  }) async {
+    _checkActor(actor);
+    await _rpc('delete', {
+      'p_chat': chat,
+      'p_message': message,
+      'p_everyone': everyone,
+    });
+  }
+
+  @override
+  Future<void> pinMessage(int chat, int actor, int message, bool pinned) async {
+    _checkActor(actor);
+    await _rpc('pin', {
+      'p_chat': chat,
+      'p_message': message,
+      'p_pinned': pinned,
+    });
+  }
+
+  @override
+  Future<List<Message>> pinnedMessages(int chat, int actor) async {
+    _checkActor(actor);
+    return (await _rpc('pins', {'p_chat': chat}) as List)
+        .map((v) => Message.from(Map<String, Object?>.from(v as Map)))
+        .toList();
+  }
+
+  @override
   Future<void> react(int chat, int actor, int message, String emoji) async {
     _checkActor(actor);
     await _rpc('react', {

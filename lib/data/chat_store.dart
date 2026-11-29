@@ -39,6 +39,40 @@ abstract class ChatStore {
     String? source,
     int? reply,
   });
+  Future<void> editMessage(int chat, int actor, int message, String text) =>
+      Future.error(const FormatException('Обновите сервер для редактирования'));
+  Future<void> deleteMessage(
+    int chat,
+    int actor,
+    int message, {
+    bool everyone = false,
+  }) => Future.error(const FormatException('Обновите сервер для удаления'));
+  Future<void> pinMessage(int chat, int actor, int message, bool pinned) =>
+      Future.error(const FormatException('Обновите сервер для закрепления'));
+  Future<List<Message>> pinnedMessages(int chat, int actor) async =>
+      (await messages(
+        chat,
+        actor,
+      )).where((m) => m.pinned && !m.deleted && !m.hidden).toList();
+  Future<List<Message>> mediaMessages(int chat, int actor) async {
+    var page = await messages(chat, actor);
+    final result = <Message>[];
+    while (true) {
+      result.addAll(
+        page.where(
+          (m) =>
+              !m.deleted &&
+              !m.hidden &&
+              (m.mediaPath != null ||
+                  RegExp(r'https?://[^\s]+').hasMatch(m.text)),
+        ),
+      );
+      if (!pagedHistory || page.length < 200) break;
+      page = await olderMessages(chat, actor, page.last.id);
+    }
+    return result;
+  }
+
   Future<void> react(int chat, int actor, int message, String emoji);
   Future<Map<String, dynamic>> preferences(int actor);
   Future<void> savePreferences(int actor, Map<String, dynamic> value);

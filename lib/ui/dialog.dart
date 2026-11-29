@@ -1,4 +1,8 @@
 import 'dart:io';
+import 'dart:math' as math;
+import 'package:record/record.dart';
+import 'package:desktop_drop/desktop_drop.dart';
+import 'media.dart';
 import 'dart:async';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
@@ -30,7 +34,18 @@ class DialogScreen extends StatefulWidget {
 }
 
 class _DialogState extends State<DialogScreen> {
-  Timer? polling;
+  Timer? polling, recordTimer;
+  AudioRecorder? recorder;
+  bool recording = false, recordBusy = false, dropping = false;
+  String? recordedPath;
+  DateTime? recordStarted;
+  int recordSeconds = 0;
+  final recordBars = <double>[];
+  StreamSubscription<Amplitude>? amplitude;
+  Message? editing;
+  String beforeEdit = '';
+  List<Message> pins = [];
+  bool pinsAvailable = true;
   double paneWidth = 600;
   bool searching = false, showJump = false;
   String messageQuery = '';
@@ -96,6 +111,12 @@ class _DialogState extends State<DialogScreen> {
   @override
   void dispose() {
     polling?.cancel();
+    recordTimer?.cancel();
+    amplitude?.cancel();
+    recorder?.dispose();
+    final temp = recordedPath;
+    if (temp != null)
+      unawaited(File(temp).delete().catchError((Object _) => File(temp)));
     input.dispose();
     focus.dispose();
     scroll.dispose();
@@ -105,21 +126,30 @@ class _DialogState extends State<DialogScreen> {
   Future<void> reload() async {
     try {
       final next = await s.store.messages(widget.chat.id, actor);
+      var lastPage = next;
+      final oldest = rows.isEmpty ? null : rows.last.id;
+      while (s.store.pagedHistory &&
+          lastPage.length == 200 &&
+          oldest != null &&
+          lastPage.last.id > oldest) {
+        lastPage = await s.store.olderMessages(
+          widget.chat.id,
+          actor,
+          lastPage.last.id,
+        );
+        next.addAll(lastPage);
+      }
+      if (pinsAvailable) {
+        try {
+          pins = await s.store.pinnedMessages(widget.chat.id, actor);
+        } on FormatException {
+          pinsAvailable = false;
+        }
+      }
       if (mounted)
         setState(() {
-          if (s.store.pagedHistory &&
-              rows.isNotEmpty &&
-              next.isNotEmpty &&
-              next.any((m) => rows.any((old) => old.id == m.id))) {
-            final merged = {
-              for (final m in rows) m.id: m,
-              for (final m in next) m.id: m,
-            };
-            rows = merged.values.toList()..sort((a, b) => b.id.compareTo(a.id));
-          } else {
-            rows = next;
-            hasOlder = s.store.pagedHistory && next.length == 200;
-          }
+          rows = next;
+          hasOlder = s.store.pagedHistory && lastPage.length == 200;
           loading = false;
           error = null;
         });
@@ -159,22 +189,37 @@ class _DialogState extends State<DialogScreen> {
   }
 
   Future<void> send() async {
-    if (sending || (input.text.trim().isEmpty && attachment == null)) return;
+    if (recording ||
+        recordBusy ||
+        sending ||
+        (input.text.trim().isEmpty && attachment == null && editing == null))
+      return;
     setState(() => sending = true);
     try {
-      await s.store.send(
-        widget.chat.id,
-        actor,
-        input.text,
-        source: attachment,
-        reply: reply?.id,
-      );
-      s.edit(actor, widget.chat.id, '');
+      if (editing != null) {
+        await s.store.editMessage(
+          widget.chat.id,
+          actor,
+          editing!.id,
+          input.text,
+        );
+      } else {
+        await s.store.send(
+          widget.chat.id,
+          actor,
+          input.text,
+          source: attachment,
+          reply: reply?.id,
+        );
+      }
+      final restore = editing != null ? beforeEdit : '';
+      s.edit(actor, widget.chat.id, restore);
       if (Platform.isAndroid && s.appearance.haptics)
         await HapticFeedback.lightImpact();
       if (!mounted) return;
-      input.clear();
+      input.text = restore;
       setState(() {
+        editing = null;
         attachment = null;
         reply = null;
       });
@@ -213,15 +258,169 @@ class _DialogState extends State<DialogScreen> {
       text: input.text.replaceRange(start, end, emoji),
       selection: TextSelection.collapsed(offset: start + emoji.length),
     );
-    s.edit(actor, widget.chat.id, input.text);
+    if (editing == null) s.edit(actor, widget.chat.id, input.text);
     focus.requestFocus();
+  }
+
+  Future<void> acceptFile(String path) async {
+    if (sending ||
+        recording ||
+        editing != null ||
+        ModalRoute.of(context)?.isCurrent == false)
+      return;
+    final file = File(path);
+    if (!await file.exists())
+      throw const FormatException('Перетащите файл, а не папку');
+    if (await file.length() > 10 * 1024 * 1024)
+      throw const FormatException('Вложение должно быть не больше 10 МБ');
+    if (mounted) setState(() => attachment = path);
+  }
+
+  void cancelEdit() {
+    setState(() {
+      editing = null;
+      input.text = beforeEdit;
+    });
+    s.edit(actor, widget.chat.id, input.text);
+  }
+
+  Future<void> toggleRecording({bool discard = false}) async {
+    if (recordBusy || sending || editing != null) return;
+    setState(() => recordBusy = true);
+    try {
+      if (recording) {
+        recordTimer?.cancel();
+        await amplitude?.cancel();
+        final result = await recorder!.stop();
+        if (!mounted) return;
+        setState(() {
+          recording = false;
+          if (!discard && result != null) attachment = result;
+        });
+        if (discard && result != null) {
+          await File(result).delete();
+          recordedPath = null;
+        }
+      } else {
+        recorder ??= AudioRecorder();
+        if (!await recorder!.hasPermission())
+          throw const FormatException(
+            'Разрешите доступ к микрофону в настройках системы',
+          );
+        final temp = Directory(p.join(s.store.root.path, 'voice-temp'));
+        await temp.create(recursive: true);
+        recordedPath = p.join(
+          temp.path,
+          'pingr-voice-${DateTime.now().microsecondsSinceEpoch}.wav',
+        );
+        await recorder!.start(
+          const RecordConfig(
+            encoder: AudioEncoder.wav,
+            sampleRate: 16000,
+            numChannels: 1,
+          ),
+          path: recordedPath!,
+        );
+        recordStarted = DateTime.now();
+        recordSeconds = 0;
+        recordBars.clear();
+        if (!mounted) {
+          await recorder!.cancel();
+          return;
+        }
+        setState(() => recording = true);
+        amplitude = recorder!
+            .onAmplitudeChanged(const Duration(milliseconds: 120))
+            .listen((a) {
+              if (mounted)
+                setState(() {
+                  recordBars.add(
+                    math
+                        .pow(10, a.current.clamp(-60, 0) / 35)
+                        .toDouble()
+                        .clamp(.04, 1),
+                  );
+                  if (recordBars.length > 48) recordBars.removeAt(0);
+                });
+            });
+        recordTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+          if (!mounted) return;
+          setState(
+            () => recordSeconds = DateTime.now()
+                .difference(recordStarted!)
+                .inSeconds,
+          );
+          if (recordSeconds >= 120) unawaited(toggleRecording());
+        });
+      }
+    } catch (e) {
+      if (mounted) report(context, e);
+    } finally {
+      if (mounted) setState(() => recordBusy = false);
+    }
+  }
+
+  Future<void> showMedia() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => MediaGallery(
+          store: s.store,
+          chat: widget.chat.id,
+          actor: actor,
+          openFile: viewFile,
+        ),
+      ),
+    );
+  }
+
+  Future<void> showPins() async {
+    try {
+      final next = await s.store.pinnedMessages(widget.chat.id, actor);
+      pinsAvailable = true;
+      if (!mounted) return;
+      setState(() => pins = next);
+      await showModalBottomSheet(
+        context: context,
+        showDragHandle: true,
+        builder: (ctx) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              const ListTile(title: Text('Закреплённые сообщения')),
+              if (next.isEmpty)
+                const ListTile(title: Text('Пока нет закреплённых сообщений')),
+              for (final m in next)
+                ListTile(
+                  leading: const Icon(CupertinoIcons.pin),
+                  title: EmojiText(
+                    m.text.isEmpty ? 'Вложение' : m.text,
+                    size: 14,
+                  ),
+                  subtitle: Text(
+                    MaterialLocalizations.of(ctx).formatShortDate(
+                      DateTime.fromMillisecondsSinceEpoch(m.timestamp),
+                    ),
+                  ),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    menu(m);
+                  },
+                ),
+            ],
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) report(context, e);
+    }
   }
 
   Future<void> pick() async {
     try {
       final result = await FilePicker.platform.pickFiles();
       if (mounted && result != null)
-        setState(() => attachment = result.files.single.path);
+        await acceptFile(result.files.single.path!);
     } catch (e) {
       if (mounted) report(context, e);
     }
@@ -229,6 +428,20 @@ class _DialogState extends State<DialogScreen> {
 
   Future<void> viewFile(String relative) async {
     try {
+      if (isPhoto(relative)) {
+        final media = await s.store.mediaMessages(widget.chat.id, actor);
+        final photos = media.where((m) => isPhoto(m.mediaPath)).toList();
+        final index = photos.indexWhere((m) => m.mediaPath == relative);
+        if (!mounted || index < 0) return;
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) =>
+                PhotoViewer(store: s.store, photos: photos, initial: index),
+          ),
+        );
+        return;
+      }
       final yes = s.appearance.confirmFiles
           ? await showDialog<bool>(
               context: context,
@@ -268,11 +481,14 @@ class _DialogState extends State<DialogScreen> {
   }
 
   void quote(Message m) {
+    if (sending || recording || recordBusy) return;
+    if (editing != null) cancelEdit();
     setState(() => reply = m);
     focus.requestFocus();
   }
 
   Future<void> menu(Message m) async {
+    if (sending || recording || recordBusy) return;
     final value = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
@@ -295,6 +511,22 @@ class _DialogState extends State<DialogScreen> {
               title: const Text('Ответить'),
               onTap: () => Navigator.pop(ctx, 'reply'),
             ),
+            if (m.senderId == actor && !isVoice(m.mediaPath))
+              ListTile(
+                leading: const Icon(CupertinoIcons.pencil),
+                title: const Text('Редактировать'),
+                onTap: () => Navigator.pop(ctx, 'edit'),
+              ),
+            ListTile(
+              leading: const Icon(CupertinoIcons.pin),
+              title: Text(m.pinned ? 'Открепить' : 'Закрепить'),
+              onTap: () => Navigator.pop(ctx, 'pin'),
+            ),
+            ListTile(
+              leading: const Icon(CupertinoIcons.trash),
+              title: const Text('Удалить'),
+              onTap: () => Navigator.pop(ctx, 'delete'),
+            ),
             if (m.text.isNotEmpty)
               ListTile(
                 leading: const Icon(CupertinoIcons.doc_on_doc),
@@ -306,6 +538,67 @@ class _DialogState extends State<DialogScreen> {
       ),
     );
     if (value == null || !mounted) return;
+    if (value == 'edit') {
+      if (editing == null) beforeEdit = input.text;
+      setState(() {
+        editing = m;
+        reply = null;
+        attachment = null;
+        input.text = m.text;
+      });
+      input.selection = TextSelection.collapsed(offset: input.text.length);
+      focus.requestFocus();
+      return;
+    }
+    if (value == 'delete') {
+      final everyone = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Удалить сообщение?'),
+          content: const Text(
+            'Удаление для себя скроет сообщение только в вашем аккаунте. Удалить у всех можно свои сообщения.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Отмена'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('У меня'),
+            ),
+            if (m.senderId == actor)
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('У всех'),
+              ),
+          ],
+        ),
+      );
+      if (everyone == null || !mounted) return;
+      try {
+        await s.store.deleteMessage(
+          widget.chat.id,
+          actor,
+          m.id,
+          everyone: everyone,
+        );
+        await reload();
+      } catch (e) {
+        if (mounted) report(context, e);
+      }
+      return;
+    }
+    if (value == 'pin') {
+      try {
+        await s.store.pinMessage(widget.chat.id, actor, m.id, !m.pinned);
+        pinsAvailable = true;
+        await reload();
+      } catch (e) {
+        if (mounted) report(context, e);
+      }
+      return;
+    }
     if (value == 'reply') {
       quote(m);
       return;
@@ -387,10 +680,23 @@ class _DialogState extends State<DialogScreen> {
                     color: fg,
                     weight: a.boldMessages ? FontWeight.w600 : null,
                   ),
-                if (m.mediaPath != null)
+                if (isVoice(m.mediaPath))
+                  VoicePlayer(
+                    key: ValueKey('voice-${m.id}'),
+                    store: s.store,
+                    path: m.mediaPath!,
+                    color: fg,
+                  ),
+                if (m.mediaPath != null && !isVoice(m.mediaPath))
                   TextButton.icon(
                     onPressed: () => viewFile(m.mediaPath!),
-                    icon: Icon(CupertinoIcons.doc, color: fg, size: 19),
+                    icon: Icon(
+                      isPhoto(m.mediaPath)
+                          ? CupertinoIcons.photo
+                          : CupertinoIcons.doc,
+                      color: fg,
+                      size: 19,
+                    ),
                     label: Text(
                       p.basename(m.mediaPath!),
                       overflow: TextOverflow.ellipsis,
@@ -403,14 +709,40 @@ class _DialogState extends State<DialogScreen> {
                       for (final e in m.reactions.toSet())
                         Padding(
                           padding: const EdgeInsets.only(right: 4),
-                          child: EmojiText(
-                            '$e ${m.reactions.where((x) => x == e).length}',
-                            size: 13,
-                            color: fg,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () async {
+                              try {
+                                await s.store.react(
+                                  widget.chat.id,
+                                  actor,
+                                  m.id,
+                                  e,
+                                );
+                                await reload();
+                              } catch (error) {
+                                if (mounted) report(context, error);
+                              }
+                            },
+                            child: EmojiText(
+                              '$e ${m.reactions.where((x) => x == e).length}',
+                              size: 13,
+                              color: fg,
+                            ),
                           ),
                         ),
                     ],
                   ),
+                if (m.editedAt != null)
+                  Text(
+                    'изменено',
+                    style: TextStyle(
+                      fontSize: 9,
+                      color: fg.withValues(alpha: .65),
+                    ),
+                  ),
+                if (m.pinned)
+                  Icon(CupertinoIcons.pin_fill, size: 11, color: fg),
                 if (a.showTime || (a.showRead && mine && !widget.chat.isSelf))
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
@@ -476,14 +808,14 @@ class _DialogState extends State<DialogScreen> {
     );
   }
 
-  Widget messageAt(int i) {
-    final m = rows[i];
+  Widget messageAt(int i, List<Message> history) {
+    final m = history[i];
     final date = DateTime.fromMillisecondsSinceEpoch(m.timestamp);
     final firstOfDay =
-        i == rows.length - 1 ||
+        i == history.length - 1 ||
         !DateUtils.isSameDay(
           date,
-          DateTime.fromMillisecondsSinceEpoch(rows[i + 1].timestamp),
+          DateTime.fromMillisecondsSinceEpoch(history[i + 1].timestamp),
         );
     return Column(
       children: [
@@ -503,11 +835,11 @@ class _DialogState extends State<DialogScreen> {
           m,
           tail:
               i == 0 ||
-              rows[i - 1].senderId != m.senderId ||
-              rows[i - 1].timestamp - m.timestamp > 120000 ||
+              history[i - 1].senderId != m.senderId ||
+              history[i - 1].timestamp - m.timestamp > 120000 ||
               !DateUtils.isSameDay(
                 date,
-                DateTime.fromMillisecondsSinceEpoch(rows[i - 1].timestamp),
+                DateTime.fromMillisecondsSinceEpoch(history[i - 1].timestamp),
               ),
         ),
       ],
@@ -520,9 +852,10 @@ class _DialogState extends State<DialogScreen> {
       builder: (context, box) {
         paneWidth = box.maxWidth;
         final needle = messageQuery.trim().toLowerCase();
+        final live = rows.where((m) => !m.deleted && !m.hidden).toList();
         final visible = needle.isEmpty
-            ? rows
-            : rows
+            ? live
+            : live
                   .where(
                     (m) =>
                         m.text.toLowerCase().contains(needle) ||
@@ -537,7 +870,7 @@ class _DialogState extends State<DialogScreen> {
               child: const Text('Нет соединения. Повторить загрузку'),
             ),
           );
-        if (rows.isEmpty)
+        if (live.isEmpty && !hasOlder)
           return EmptyState(
             icon: widget.chat.isSelf
                 ? CupertinoIcons.bookmark
@@ -572,7 +905,7 @@ class _DialogState extends State<DialogScreen> {
                     ),
                   ),
                 Expanded(
-                  child: visible.isEmpty
+                  child: visible.isEmpty && (!hasOlder || needle.isNotEmpty)
                       ? const EmptyState(
                           icon: CupertinoIcons.search,
                           title: 'Нет совпадений',
@@ -594,7 +927,7 @@ class _DialogState extends State<DialogScreen> {
                                 (hasOlder && needle.isEmpty ? 1 : 0),
                             itemBuilder: (_, i) => i < visible.length
                                 ? needle.isEmpty
-                                      ? messageAt(i)
+                                      ? messageAt(i, visible)
                                       : bubble(visible[i])
                                 : TextButton(
                                     onPressed: olderBusy ? null : older,
@@ -709,6 +1042,8 @@ class _DialogState extends State<DialogScreen> {
                 messageQuery = '';
               }),
             ),
+            action('Вложения', CupertinoIcons.photo_on_rectangle, showMedia),
+            action('Закреплённые', CupertinoIcons.pin, showPins),
             action(
               'Сменить профиль',
               CupertinoIcons.person_2,
@@ -717,150 +1052,247 @@ class _DialogState extends State<DialogScreen> {
             const SizedBox(width: 12),
           ],
         ),
-        body: SafeArea(
-          child: Column(
-            children: [
-              if (searching)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 10, 18, 8),
-                  child: TextField(
-                    autofocus: true,
-                    onChanged: (v) => setState(() => messageQuery = v),
-                    decoration: InputDecoration(
-                      hintText: 'Поиск в загруженных сообщениях',
-                      prefixIcon: const Icon(CupertinoIcons.search, size: 17),
-                      suffixIcon: action(
-                        'Закрыть поиск',
-                        CupertinoIcons.xmark,
-                        () => setState(() {
-                          searching = false;
-                          messageQuery = '';
-                        }),
+        body: DropTarget(
+          enable:
+              Platform.isWindows && !sending && !recording && editing == null,
+          onDragEntered: (_) => setState(() => dropping = true),
+          onDragExited: (_) => setState(() => dropping = false),
+          onDragDone: (details) async {
+            setState(() => dropping = false);
+            try {
+              if (details.files.length != 1)
+                throw const FormatException('Добавляйте по одному файлу');
+              await acceptFile(details.files.single.path);
+            } catch (e) {
+              if (mounted) report(context, e);
+            }
+          },
+          child: SafeArea(
+            child: Column(
+              children: [
+                if (searching)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 10, 18, 8),
+                    child: TextField(
+                      autofocus: true,
+                      onChanged: (v) => setState(() => messageQuery = v),
+                      decoration: InputDecoration(
+                        hintText: 'Поиск в загруженных сообщениях',
+                        prefixIcon: const Icon(CupertinoIcons.search, size: 17),
+                        suffixIcon: action(
+                          'Закрыть поиск',
+                          CupertinoIcons.xmark,
+                          () => setState(() {
+                            searching = false;
+                            messageQuery = '';
+                          }),
+                        ),
                       ),
                     ),
                   ),
-                ),
-              Expanded(child: historyPane()),
-              Container(
-                decoration: BoxDecoration(
-                  color: scheme.surfaceContainer,
-                  border: Border(
-                    top: BorderSide(color: scheme.outlineVariant, width: .5),
+                if (dropping)
+                  const ListTile(
+                    leading: Icon(CupertinoIcons.arrow_down_doc),
+                    title: Text('Отпустите файл, чтобы прикрепить · до 10 МБ'),
                   ),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (reply != null)
-                      contextStrip(
-                        CupertinoIcons.reply,
-                        reply!.text.isEmpty ? 'Вложение' : reply!.text,
-                        'Убрать цитату',
-                        sending ? null : () => setState(() => reply = null),
-                      ),
-                    if (attachment != null)
-                      contextStrip(
-                        CupertinoIcons.doc,
-                        p.basename(attachment!),
-                        'Убрать файл',
-                        sending
-                            ? null
-                            : () => setState(() => attachment = null),
-                      ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(6, 10, 10, 10),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 4),
-                            child: action(
-                              'Прикрепить файл',
-                              CupertinoIcons.paperclip,
-                              sending ? null : pick,
-                            ),
+                if (pins.isNotEmpty)
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(CupertinoIcons.pin, size: 18),
+                    title: Text(
+                      pins.first.text.isEmpty
+                          ? 'Закреплённое вложение'
+                          : pins.first.text,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text('Закреплено: ${pins.length}'),
+                    onTap: showPins,
+                  ),
+                Expanded(child: historyPane()),
+                Container(
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainer,
+                    border: Border(
+                      top: BorderSide(color: scheme.outlineVariant, width: .5),
+                    ),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (editing != null)
+                        contextStrip(
+                          CupertinoIcons.pencil,
+                          'Редактирование сообщения',
+                          'Отменить редактирование',
+                          sending ? null : cancelEdit,
+                        ),
+                      if (recording)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
                           ),
-                          const SizedBox(width: 3),
-                          Expanded(
-                            child: EmojiInput(
-                              controller: input,
-                              builder: (fieldKey) => TextField(
-                                key: fieldKey,
-                                controller: input,
-                                focusNode: focus,
-                                enabled: !sending,
-                                autocorrect: s.appearance.spellCheck,
-                                enableSuggestions: s.appearance.spellCheck,
-                                keyboardType: TextInputType.multiline,
-                                textInputAction: s.appearance.sendOnEnter
-                                    ? TextInputAction.send
-                                    : TextInputAction.newline,
-                                onSubmitted: s.appearance.sendOnEnter
-                                    ? (_) => send()
-                                    : null,
-                                minLines: 1,
-                                maxLines: 5,
-                                onChanged: (value) =>
-                                    s.edit(actor, c.id, value),
-                                decoration: InputDecoration(
-                                  hintText: 'Сообщение',
-                                  isDense: true,
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 16,
-                                    vertical: 12,
-                                  ),
-                                  suffixIcon: !s.appearance.emojiButton
-                                      ? null
-                                      : action(
-                                          'Эмодзи',
-                                          CupertinoIcons.smiley,
-                                          sending ? null : chooseEmoji,
-                                        ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 3),
-                            child: ValueListenableBuilder<TextEditingValue>(
-                              valueListenable: input,
-                              builder: (_, value, __) => IconButton.filled(
-                                tooltip: 'Отправить',
-                                onPressed:
-                                    sending ||
-                                        (value.text.trim().isEmpty &&
-                                            attachment == null)
+                          child: Row(
+                            children: [
+                              action(
+                                'Отменить запись',
+                                CupertinoIcons.trash,
+                                recordBusy
                                     ? null
-                                    : send,
-                                style: IconButton.styleFrom(
-                                  minimumSize: const Size(44, 44),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(14),
+                                    : () => toggleRecording(discard: true),
+                              ),
+                              Expanded(
+                                child: SizedBox(
+                                  height: 32,
+                                  child: CustomPaint(
+                                    painter: WavePainter(
+                                      recordBars,
+                                      1,
+                                      scheme.primary,
+                                    ),
                                   ),
                                 ),
-                                icon: sending
-                                    ? const SizedBox(
-                                        width: 18,
-                                        height: 18,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      )
-                                    : const Icon(
-                                        CupertinoIcons.paperplane,
-                                        size: 20,
-                                      ),
+                              ),
+                              const SizedBox(width: 12),
+                              Text(
+                                '${audioTime(Duration(seconds: recordSeconds))} / 2:00',
+                              ),
+                              action(
+                                'Завершить запись',
+                                CupertinoIcons.stop_circle,
+                                recordBusy ? null : toggleRecording,
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (reply != null)
+                        contextStrip(
+                          CupertinoIcons.reply,
+                          reply!.text.isEmpty ? 'Вложение' : reply!.text,
+                          'Убрать цитату',
+                          sending ? null : () => setState(() => reply = null),
+                        ),
+                      if (attachment != null)
+                        contextStrip(
+                          CupertinoIcons.doc,
+                          p.basename(attachment!),
+                          'Убрать файл',
+                          sending
+                              ? null
+                              : () => setState(() => attachment = null),
+                        ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(6, 10, 10, 10),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: action(
+                                'Прикрепить файл',
+                                CupertinoIcons.paperclip,
+                                sending || recording || editing != null
+                                    ? null
+                                    : pick,
                               ),
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 3),
+                            Expanded(
+                              child: EmojiInput(
+                                controller: input,
+                                builder: (fieldKey) => TextField(
+                                  key: fieldKey,
+                                  controller: input,
+                                  focusNode: focus,
+                                  enabled: !sending && !recording,
+                                  autocorrect: s.appearance.spellCheck,
+                                  enableSuggestions: s.appearance.spellCheck,
+                                  keyboardType: TextInputType.multiline,
+                                  textInputAction: s.appearance.sendOnEnter
+                                      ? TextInputAction.send
+                                      : TextInputAction.newline,
+                                  onSubmitted: s.appearance.sendOnEnter
+                                      ? (_) => send()
+                                      : null,
+                                  minLines: 1,
+                                  maxLines: 5,
+                                  onChanged: (value) => editing == null
+                                      ? s.edit(actor, c.id, value)
+                                      : null,
+                                  decoration: InputDecoration(
+                                    hintText: 'Сообщение',
+                                    isDense: true,
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                      vertical: 12,
+                                    ),
+                                    suffixIcon: !s.appearance.emojiButton
+                                        ? null
+                                        : action(
+                                            'Эмодзи',
+                                            CupertinoIcons.smiley,
+                                            sending ? null : chooseEmoji,
+                                          ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            if (!recording && editing == null)
+                              action(
+                                'Записать голосовое',
+                                CupertinoIcons.mic,
+                                recordBusy || sending || attachment != null
+                                    ? null
+                                    : toggleRecording,
+                              ),
+                            const SizedBox(width: 6),
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 3),
+                              child: ValueListenableBuilder<TextEditingValue>(
+                                valueListenable: input,
+                                builder: (_, value, __) => IconButton.filled(
+                                  tooltip: editing != null
+                                      ? 'Сохранить изменения'
+                                      : 'Отправить',
+                                  onPressed:
+                                      sending ||
+                                          recording ||
+                                          recordBusy ||
+                                          (value.text.trim().isEmpty &&
+                                              attachment == null &&
+                                              editing == null)
+                                      ? null
+                                      : send,
+                                  style: IconButton.styleFrom(
+                                    minimumSize: const Size(44, 44),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                  ),
+                                  icon: sending
+                                      ? const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          CupertinoIcons.paperplane,
+                                          size: 20,
+                                        ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

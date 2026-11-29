@@ -20,6 +20,8 @@ grant select,insert on storage.objects to authenticated;
 grant usage on all sequences in schema storage to authenticated;
 `);
 await pg.exec(await readFile(new URL('../migrations/001_pingr.sql',import.meta.url),'utf8'));
+await pg.exec(await readFile(new URL('../migrations/002_conversations.sql',import.meta.url),'utf8'));
+await pg.exec(await readFile(new URL('../migrations/002_conversations.sql',import.meta.url),'utf8'));
 const ids=[1,2,3,4].map(n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`);
 for(let i=0;i<4;i++) await pg.query(`insert into auth.users values($1,$2,$3)`,
   [ids[i],`person${i}@test.invalid`,JSON.stringify({username:['alice','bob','eve','фыв'][i],
@@ -57,7 +59,7 @@ await rejects(()=>pg.query('select * from pingr_private.messages'),/permission d
 await rejects(()=>pg.query('select pingr_private.actor()'),/permission denied/);
 await asUser(1);
 assert.equal((await rpc('messages',[chat]))[0].is_read,1);
-assert.equal((await pg.query('select * from storage.objects')).rows.length,1);
+assert.equal((await pg.query('select * from storage.objects')).rows.length,0); // orphan upload is private to its sender
 await rejects(()=>rpc('messages',[self.id]),/Диалог недоступен/);
 await rpc('react',[chat,msg,'❤️']);
 assert.equal((await rpc('messages',[chat]))[0].reactions,'❤️');
@@ -86,4 +88,32 @@ assert.deepEqual(await rpc('presence',['20000000-0000-4000-8000-000000000003',tr
 await pg.exec('reset role');
 assert.equal(await scalar('select count(*)::int from pingr_private.messages where chat_id=$1',[chat]),1);
 console.log('PASS: anonymous denial, Cyrillic signup, Saved Messages, membership, private files, cross-chat quotes, idempotent send, reads, reactions, private preferences, scoped presence and search.');
+await asUser(0);
+await rpc('react',[chat,msg,'😊']);
+assert.equal((await rpc('messages',[chat]))[0].reactions,'😊');
+await rpc('edit',[chat,msg,'updated']);
+assert.equal((await rpc('messages',[chat]))[0].text,'updated');
+assert.ok((await rpc('messages',[chat]))[0].edited_at);
+await rpc('pin',[chat,msg,true]);
+assert.equal((await rpc('pins',[chat]))[0].id,msg);
+await asUser(1);
+await rejects(()=>rpc('edit',[chat,msg,'stolen']),/Сообщение недоступно/);
+await rejects(()=>rpc('delete',[chat,msg,true]),/только свои/);
+await rpc('delete',[chat,msg,false]);
+assert.equal((await rpc('messages',[chat]))[0].hidden,1);
+assert.equal((await rpc('messages',[chat]))[0].text,'');
+assert.equal((await rpc('pins',[chat])).length,0);
+assert.equal((await rpc('chats',['updated'])).length,0);
+await asUser(2);
+await rejects(()=>rpc('pin',[chat,msg,true]),/Диалог недоступен/);
+await rejects(()=>rpc('delete',[chat,msg,false]),/Диалог недоступен/);
+await asUser(0);
+assert.equal((await rpc('messages',[chat]))[0].text,'updated');
+await rpc('delete',[chat,msg,true]);
+assert.equal((await rpc('messages',[chat]))[0].deleted,1);
+assert.equal((await rpc('messages',[chat]))[0].text,'');
+assert.equal((await rpc('pins',[chat])).length,0);
+await rejects(()=>rpc('react',[chat,msg,'😊']),/Сообщение недоступно/);
+await rejects(()=>rpc('send',[chat,'reply to removed','10000000-0000-4000-8000-000000000099',null,msg]),/Цитата недоступна/);
+console.log('PASS: repeatable migration, own reactions, edits, ownership, hide-for-me, delete-for-all and pins.');
 await pg.close();

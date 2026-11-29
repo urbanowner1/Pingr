@@ -33,7 +33,10 @@ class Store extends ChatStore {
     final db = await factory.openDatabase(
       p.join(root.path, 'pingr.sqlite'),
       options: OpenDatabaseOptions(
-        version: 1,
+        version: 2,
+        onUpgrade: (d, old, next) async {
+          if (old < 2) await _upgrade(d);
+        },
         onConfigure: (d) => d.execute('PRAGMA foreign_keys=ON'),
         onCreate: (d, _) async {
           for (final sql in [
@@ -53,10 +56,24 @@ class Store extends ChatStore {
           ]) {
             await d.execute(sql);
           }
+          await _upgrade(d);
         },
       ),
     );
     return Store._(db, root);
+  }
+
+  static Future<void> _upgrade(DatabaseExecutor d) async {
+    await d.execute('ALTER TABLE messages ADD COLUMN edited_at INTEGER');
+    await d.execute(
+      'ALTER TABLE messages ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0',
+    );
+    await d.execute(
+      'ALTER TABLE messages ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0',
+    );
+    await d.execute(
+      'CREATE TABLE hidden_messages(message_id INTEGER REFERENCES messages(id), user_id INTEGER REFERENCES users(id), PRIMARY KEY(message_id,user_id))',
+    );
   }
 
   Future<String> _hash(String password, List<int> salt) async {
@@ -155,9 +172,9 @@ class Store extends ChatStore {
     final rows = await db.rawQuery(
       '''SELECT c.id,c.is_self,
       CASE WHEN c.is_self=1 THEN 'Избранное' ELSE u.display_name END title,u.id peer_id,
-      (SELECT count(*) FROM messages WHERE chat_id=c.id AND sender_id<>? AND is_read=0) unread,
-      (SELECT max(id) FROM messages WHERE chat_id=c.id) last_id,
-      (SELECT coalesce(nullif(text,''),'Вложение') FROM messages WHERE chat_id=c.id ORDER BY id DESC LIMIT 1) preview
+      (SELECT count(*) FROM messages WHERE chat_id=c.id AND sender_id<>? AND is_read=0 AND deleted=0 AND NOT EXISTS(SELECT 1 FROM hidden_messages h WHERE h.message_id=messages.id AND h.user_id=$actor)) unread,
+      (SELECT max(id) FROM messages WHERE chat_id=c.id AND deleted=0 AND NOT EXISTS(SELECT 1 FROM hidden_messages h WHERE h.message_id=messages.id AND h.user_id=$actor)) last_id,
+      (SELECT coalesce(nullif(text,''),'Вложение') FROM messages WHERE chat_id=c.id AND deleted=0 AND NOT EXISTS(SELECT 1 FROM hidden_messages h WHERE h.message_id=messages.id AND h.user_id=$actor) ORDER BY id DESC LIMIT 1) preview
       FROM chats c JOIN users u ON u.id=CASE WHEN c.a=? THEN c.b ELSE c.a END
       WHERE c.a=? OR c.b=? ORDER BY c.is_self DESC,last_id DESC,c.id DESC''',
       [actor, actor, actor, actor],
@@ -173,8 +190,9 @@ class Store extends ChatStore {
       final texts = await db.query(
         'messages',
         columns: ['text'],
-        where: 'chat_id=?',
-        whereArgs: [chat.id],
+        where:
+            'chat_id=? AND deleted=0 AND NOT EXISTS(SELECT 1 FROM hidden_messages h WHERE h.message_id=messages.id AND h.user_id=?)',
+        whereArgs: [chat.id, actor],
         orderBy: 'id DESC',
       );
       for (final row in texts) {
@@ -207,7 +225,8 @@ class Store extends ChatStore {
       whereArgs: [chat, actor],
     );
     return (await tx.rawQuery(
-      '''SELECT m.*,coalesce(nullif(q.text,''),CASE WHEN q.media_path IS NOT NULL THEN 'Вложение' END) quote,
+      '''SELECT m.*,EXISTS(SELECT 1 FROM hidden_messages h WHERE h.message_id=m.id AND h.user_id=$actor) hidden,
+      CASE WHEN q.deleted=0 AND NOT EXISTS(SELECT 1 FROM hidden_messages h WHERE h.message_id=q.id AND h.user_id=$actor) THEN coalesce(nullif(q.text,''),CASE WHEN q.media_path IS NOT NULL THEN 'Вложение' END) END quote,
       (SELECT group_concat(emoji,'|') FROM reactions WHERE message_id=m.id) reactions FROM messages m
       LEFT JOIN messages q ON q.id=m.reply_id WHERE m.chat_id=? ORDER BY m.id DESC''',
       [chat],
@@ -240,7 +259,7 @@ class Store extends ChatStore {
         if (reply != null &&
             (await tx.query(
               'messages',
-              where: 'chat_id=? AND id=?',
+              where: 'chat_id=? AND id=? AND deleted=0',
               whereArgs: [chat, reply],
             )).isEmpty)
           throw StateError('Цитата недоступна');
@@ -265,26 +284,102 @@ class Store extends ChatStore {
     }
   }
 
-  Future<void> react(int chat, int actor, int message, String emoji) =>
+  Future<void> react(
+    int chat,
+    int actor,
+    int message,
+    String emoji,
+  ) => db.transaction((tx) async {
+    await _member(tx, chat, actor);
+    if ((await tx.query(
+      'messages',
+      where:
+          'id=? AND chat_id=? AND deleted=0 AND NOT EXISTS(SELECT 1 FROM hidden_messages h WHERE h.message_id=messages.id AND h.user_id=$actor)',
+      whereArgs: [message, chat],
+    )).isEmpty)
+      throw StateError('Сообщение недоступно');
+    final removed = await tx.delete(
+      'reactions',
+      where: 'message_id=? AND user_id=? AND emoji=?',
+      whereArgs: [message, actor, emoji],
+    );
+    if (removed == 0)
+      await tx.insert('reactions', {
+        'message_id': message,
+        'user_id': actor,
+        'emoji': emoji,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+  });
+  Future<void> _messageAccess(
+    DatabaseExecutor tx,
+    int chat,
+    int actor,
+    int message, {
+    bool owner = false,
+  }) async {
+    await _member(tx, chat, actor);
+    final rows = await tx.query(
+      'messages',
+      where:
+          'id=? AND chat_id=? AND deleted=0 AND NOT EXISTS(SELECT 1 FROM hidden_messages h WHERE h.message_id=messages.id AND h.user_id=$actor)',
+      whereArgs: [message, chat],
+    );
+    if (rows.isEmpty || (owner && rows.single['sender_id'] != actor))
+      throw const FormatException('Сообщение недоступно');
+  }
+
+  @override
+  Future<void> editMessage(int chat, int actor, int message, String text) =>
       db.transaction((tx) async {
-        await _member(tx, chat, actor);
-        if ((await tx.query(
+        await _messageAccess(tx, chat, actor, message, owner: true);
+        final row = (await tx.query(
           'messages',
-          where: 'id=? AND chat_id=?',
-          whereArgs: [message, chat],
-        )).isEmpty)
-          throw StateError('Сообщение недоступно');
-        final removed = await tx.delete(
-          'reactions',
-          where: 'message_id=? AND user_id=? AND emoji=?',
-          whereArgs: [message, actor, emoji],
+          where: 'id=?',
+          whereArgs: [message],
+        )).single;
+        if (text.length > 20000 ||
+            (text.trim().isEmpty && row['media_path'] == null))
+          throw const FormatException('Введите текст до 20 000 символов');
+        await tx.update(
+          'messages',
+          {'text': text, 'edited_at': DateTime.now().millisecondsSinceEpoch},
+          where: 'id=?',
+          whereArgs: [message],
         );
-        if (removed == 0)
-          await tx.insert('reactions', {
-            'message_id': message,
-            'user_id': actor,
-            'emoji': emoji,
-          }, conflictAlgorithm: ConflictAlgorithm.replace);
+      });
+  @override
+  Future<void> deleteMessage(
+    int chat,
+    int actor,
+    int message, {
+    bool everyone = false,
+  }) => db.transaction((tx) async {
+    await _messageAccess(tx, chat, actor, message, owner: everyone);
+    if (everyone) {
+      await tx.update(
+        'messages',
+        {'deleted': 1, 'pinned': 0, 'text': '', 'media_path': null},
+        where: 'id=?',
+        whereArgs: [message],
+      );
+      await tx.delete('reactions', where: 'message_id=?', whereArgs: [message]);
+    } else {
+      await tx.insert('hidden_messages', {
+        'message_id': message,
+        'user_id': actor,
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
+    }
+  });
+  @override
+  Future<void> pinMessage(int chat, int actor, int message, bool pinned) =>
+      db.transaction((tx) async {
+        await _messageAccess(tx, chat, actor, message);
+        await tx.update(
+          'messages',
+          {'pinned': pinned ? 1 : 0},
+          where: 'id=?',
+          whereArgs: [message],
+        );
       });
   Future<Map<String, dynamic>> preferences(int actor) async {
     final rows = await db.query(

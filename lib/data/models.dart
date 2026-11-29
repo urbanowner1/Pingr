@@ -31,7 +31,8 @@ class Message {
   final int? replyId;
   final String text;
   final String? mediaPath, quote;
-  final bool isRead;
+  final bool isRead, deleted, hidden, pinned;
+  final int? editedAt;
   final List<String> reactions;
   Message.from(RowData r)
     : id = r['id'] as int,
@@ -43,5 +44,9 @@ class Message {
       replyId = r['reply_id'] as int?,
       quote = r['quote'] as String?,
       isRead = r['is_read'] == 1,
+      deleted = r['deleted'] == 1,
+      hidden = r['hidden'] == 1,
+      pinned = r['pinned'] == 1,
+      editedAt = r['edited_at'] as int?,
       reactions = (r['reactions'] as String?)?.split('|') ?? [];
 }

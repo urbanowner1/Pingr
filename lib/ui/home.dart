@@ -82,6 +82,8 @@ class _HomeState extends State<HomeScreen> {
             ? c.unread > 0
             : filter == 'saved'
             ? c.isSelf
+            : filter == 'personal' || filter == 'work'
+            ? Scope.of(context).folder(c.id) == filter
             : true,
       )
       .toList();
@@ -239,6 +241,41 @@ class _HomeState extends State<HomeScreen> {
     }
   }
 
+  Future<void> chooseFolder(Chat chat, Session session) async {
+    final value = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(title: Text('Папка диалога')),
+            for (final f in [
+              ('', 'Без папки'),
+              ('personal', 'Личные'),
+              ('work', 'Работа'),
+            ])
+              ListTile(
+                leading: const Icon(CupertinoIcons.folder),
+                title: Text(f.$2),
+                trailing: session.folder(chat.id) == f.$1
+                    ? const Icon(CupertinoIcons.checkmark)
+                    : null,
+                onTap: () => Navigator.pop(ctx, f.$1),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (value != null) {
+      try {
+        await session.setFolder(chat.id, value);
+      } catch (e) {
+        if (mounted) report(context, e);
+      }
+    }
+  }
+
   Widget chatTile(Chat chat, Session session) {
     final scheme = Theme.of(context).colorScheme;
     final active = selected?.id == chat.id;
@@ -257,6 +294,8 @@ class _HomeState extends State<HomeScreen> {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () => open(chat),
+          onLongPress: () => chooseFolder(chat, session),
+          onSecondaryTap: () => chooseFolder(chat, session),
           child: Padding(
             padding: EdgeInsets.symmetric(
               horizontal: 12,
@@ -328,7 +367,9 @@ class _HomeState extends State<HomeScreen> {
                       if (a.showPreview) const SizedBox(height: 6),
                       if (a.showPreview)
                         EmojiText(
-                          typing
+                          session.draft(session.active!.id, chat.id).isNotEmpty
+                              ? 'Черновик: ${session.draft(session.active!.id, chat.id)}'
+                              : typing
                               ? 'Печатает…'
                               : chat.preview.isEmpty
                               ? (chat.isSelf
@@ -437,27 +478,32 @@ class _HomeState extends State<HomeScreen> {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
-            child: Row(
-              children: [
-                for (final item in [
-                  ('all', 'Все'),
-                  ('unread', 'Новые'),
-                  ('saved', 'Заметки'),
-                ])
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(
-                      label: Text(
-                        item.$2,
-                        style: const TextStyle(fontSize: 11),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final item in [
+                    ('all', 'Все'),
+                    ('unread', 'Непрочитанные'),
+                    ('personal', 'Личные'),
+                    ('work', 'Работа'),
+                    ('saved', 'Заметки'),
+                  ])
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ChoiceChip(
+                        label: Text(
+                          item.$2,
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                        showCheckmark: false,
+                        selected: filter == item.$1,
+                        onSelected: (_) => setState(() => filter = item.$1),
+                        visualDensity: VisualDensity.compact,
                       ),
-                      showCheckmark: false,
-                      selected: filter == item.$1,
-                      onSelected: (_) => setState(() => filter = item.$1),
-                      visualDensity: VisualDensity.compact,
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
           Expanded(
