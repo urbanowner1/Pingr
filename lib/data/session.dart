@@ -6,6 +6,7 @@ import 'models.dart';
 import 'store.dart';
 import 'chat_store.dart';
 import 'cloud_store.dart';
+import 'saved_sessions.dart';
 import 'dart:io';
 import 'package:path/path.dart' as p;
 
@@ -13,15 +14,22 @@ class Session extends ChangeNotifier {
   final Store localStore;
   ChatStore store;
   CloudConfig? cloudConfig;
-  Session(this.localStore, {this.cloudConfig}) : store = localStore;
-  Session.connected(this.localStore, CloudConfig config)
+  final CredentialVault? credentialVault;
+  Session(this.localStore, {this.cloudConfig, this.credentialVault})
+    : store = localStore;
+  Session.connected(this.localStore, CloudConfig config, {this.credentialVault})
     : cloudConfig = config,
       store = CloudStore(
         config,
         Directory(
           p.join(localStore.root.path, 'cloud', Uri.parse(config.url).host),
         ),
-      );
+        sessions: credentialVault == null
+            ? null
+            : SavedSessions(credentialVault, config.url),
+      ) {
+    _wireCloud();
+  }
   Timer? _heartbeatTimer;
   bool _heartbeatBusy = false;
   bool _disposed = false;
@@ -64,26 +72,110 @@ class Session extends ChangeNotifier {
     }
   }
 
+  int _preferenceGeneration = 0;
+  void _wireCloud() {
+    final target = store;
+    if (target is! CloudStore) return;
+    target.onSessionExpired = () {
+      if (_disposed || !identical(store, target)) return;
+      unlocked.remove(active?.id);
+      active = null;
+      appearance = Appearance({});
+      _heartbeatTimer?.cancel();
+      _clearDrafts();
+      notifyListeners();
+    };
+  }
+
+  Future<void> restore() async {
+    final target = store;
+    if (target is! CloudStore) return;
+    for (final u in await target.savedUsers()) {
+      unlocked[u.id] = u;
+    }
+    final user = await target.restoreSession();
+    if (user != null) await activate(user);
+  }
+
+  Future<void> _refreshCloud(
+    CloudStore target,
+    User user,
+    int generation,
+  ) async {
+    try {
+      final current = await target.validateSession();
+      final next = await target.preferences(user.id);
+      if (!_disposed && identical(store, target) && active?.id == user.id) {
+        active = current;
+        unlocked[current.id] = current;
+        if (generation == _preferenceGeneration) appearance = Appearance(next);
+        notifyListeners();
+      }
+    } catch (_) {
+      /* Keep protected credentials and cached settings on network errors. */
+    }
+  }
+
   Future<void> activate(User user) async {
-    final next = Appearance(await store.preferences(user.id));
+    if (store is CloudStore && (store as CloudStore).actor != user.id) {
+      final previous = store as CloudStore, next = previous.fork();
+      final restored = await next.restoreSession(actor: user.id);
+      if (restored == null)
+        throw const FormatException('Войдите в этот профиль ещё раз');
+      previous.suspend();
+      _clearDrafts();
+      store = next;
+      _wireCloud();
+    }
+    final target = store;
+    final next = Appearance(
+      target is CloudStore
+          ? await target.cachedPreferences()
+          : await target.preferences(user.id),
+    );
     unlocked[user.id] = user;
     active = user;
     appearance = next;
-    if (store.isCloud) {
+    final generation = ++_preferenceGeneration;
+    if (target is CloudStore) {
+      _wireCloud();
       _heartbeatTimer?.cancel();
       _heartbeatTimer = Timer.periodic(const Duration(seconds: 3), (_) {
         if (foreground) pulse();
       });
-      unawaited(pulse());
+      unawaited(_refreshCloud(target, user, generation));
     }
     notifyListeners();
     presence.value++;
   }
 
+  ChatStore beginAdditionalAccount() {
+    final previous = store;
+    if (previous is CloudStore) {
+      store = previous.fork();
+      _wireCloud();
+    }
+    return previous;
+  }
+
+  void finishAdditionalAccount(ChatStore previous, int? previousActor) {
+    if (active?.id == previousActor) {
+      if (!identical(store, previous) && store is CloudStore)
+        (store as CloudStore).suspend();
+      store = previous;
+      _wireCloud();
+      notifyListeners();
+    } else if (previous is CloudStore) {
+      previous.suspend();
+    }
+  }
+
   Future<void> lock() async {
     final previousStore = store;
+    await previousStore.signOut();
     if (store.isCloud && cloudConfig != null) {
-      store = CloudStore(cloudConfig!, store.root);
+      store = (store as CloudStore).fork();
+      _wireCloud();
     }
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
@@ -100,7 +192,6 @@ class Session extends ChangeNotifier {
     appearance = Appearance({});
     notifyListeners();
     presence.value++;
-    await previousStore.signOut();
   }
 
   Future<void> pulse() async {
@@ -133,7 +224,11 @@ class Session extends ChangeNotifier {
       Directory(
         p.join(localStore.root.path, 'cloud', Uri.parse(config.url).host),
       ),
+      sessions: credentialVault == null
+          ? null
+          : SavedSessions(credentialVault!, config.url),
     );
+    _wireCloud();
     notifyListeners();
   }
 
@@ -166,6 +261,7 @@ class Session extends ChangeNotifier {
   }
 
   void update() {
+    _preferenceGeneration++;
     if (!appearance.keepDrafts)
       _drafts.removeWhere((key, value) => key.$1 == active?.id);
     notifyListeners();
@@ -173,9 +269,11 @@ class Session extends ChangeNotifier {
 
   Future<void> _preferencesWrite = Future.value();
   Future<void> save() {
+    _preferenceGeneration++;
     final actor = active?.id;
     if (actor == null) return Future.value();
     final target = store, value = appearance.json();
+    if (target is CloudStore) return target.savePreferences(actor, value);
     final next = _preferencesWrite.catchError((Object _) {}).then((_) async {
       if (identical(store, target) && active?.id == actor) {
         await target.savePreferences(actor, value);

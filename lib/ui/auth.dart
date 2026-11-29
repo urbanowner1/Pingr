@@ -275,6 +275,29 @@ class _AuthState extends State<AuthScreen> {
             ),
           ),
           const SizedBox(height: 24),
+          if (!register &&
+              !widget.additional &&
+              Scope.of(context).store.isCloud)
+            for (final user in Scope.of(context).unlocked.values)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Avatar(user: user, size: 36),
+                title: Text(user.displayName),
+                subtitle: Text('@${user.username}'),
+                trailing: const Icon(CupertinoIcons.chevron_right, size: 16),
+                onTap: busy
+                    ? null
+                    : () async {
+                        setState(() => busy = true);
+                        try {
+                          await Scope.of(context).activate(user);
+                        } catch (e) {
+                          if (mounted) setState(() => error = e.toString());
+                        } finally {
+                          if (mounted) setState(() => busy = false);
+                        }
+                      },
+              ),
           field(
             'Email',
             email,

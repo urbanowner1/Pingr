@@ -8,6 +8,7 @@ import 'package:window_manager/window_manager.dart';
 import 'data/session.dart';
 import 'data/store.dart';
 import 'data/default_cloud.dart';
+import 'data/saved_sessions.dart';
 import 'ui/auth.dart';
 import 'ui/home.dart';
 import 'ui/theme.dart';
@@ -59,7 +60,17 @@ Future<void> main() async {
     return;
   }
   final store = await Store.open();
-  runApp(Pingr(session: Session.connected(store, defaultCloud)));
+  final session = Session.connected(
+    store,
+    defaultCloud,
+    credentialVault: const SystemCredentialVault(),
+  );
+  try {
+    await session.restore();
+  } catch (_) {
+    /* Allow sign-in if OS storage is unavailable. */
+  }
+  runApp(Pingr(session: session));
 }
 
 class Pingr extends StatefulWidget {

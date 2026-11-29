@@ -6,6 +6,8 @@ import 'package:path/path.dart' as p;
 import 'chat_store.dart';
 import 'models.dart';
 import 'validation.dart';
+import 'saved_sessions.dart';
+import 'preference_cache.dart';
 
 class CloudConfig {
   final String url, publicKey;
@@ -131,13 +133,74 @@ class _PendingSend {
 }
 
 /// Uses Supabase's HTTPS Auth, PostgREST and private Storage APIs directly.
-/// Tokens stay in memory. No admin key, SDK plugin or local password upload.
+/// Refresh credentials can persist in OS-protected storage; passwords never do.
 class CloudStore extends ChatStore {
   final CloudConfig config;
   @override
   final Directory root;
   final CloudTransport transport;
-  CloudStore(this.config, this.root, {this.transport = cloudHttp});
+  final SavedSessions? sessions;
+  final PreferenceCache preferenceCache;
+  void Function()? onSessionExpired;
+  User? _user;
+  CloudStore(
+    this.config,
+    this.root, {
+    this.transport = cloudHttp,
+    this.sessions,
+    PreferenceCache? preferenceCache,
+  }) : preferenceCache = preferenceCache ?? PreferenceCache(root);
+  CloudStore fork() => CloudStore(
+    config,
+    root,
+    transport: transport,
+    sessions: sessions,
+    preferenceCache: preferenceCache,
+  );
+  int? get actor => _actor;
+  Future<List<User>> savedUsers() async =>
+      (await sessions?.accounts() ?? []).map((a) => a.user).toList();
+  Future<User?> restoreSession({int? actor}) async {
+    final saved = await sessions?.current(actor: actor);
+    if (saved == null) return null;
+    _epoch++;
+    _access = null;
+    _refresh = saved.refreshToken;
+    _authId = saved.authId;
+    _email = saved.user.email;
+    _actor = saved.user.id;
+    _user = saved.user;
+    _expires = DateTime(1970);
+    await sessions!.select(saved.authId);
+    return saved.user;
+  }
+
+  Future<User> validateSession() async {
+    final row = Map<String, Object?>.from(await _rpc('me') as Map);
+    final user = User.from({...row, 'email': _email});
+    if (_actor != user.id)
+      throw const FormatException('Профиль сеанса изменился');
+    _user = user;
+    if (sessions != null) await sessions!.remember(_authId!, _refresh!, user);
+    return user;
+  }
+
+  Future<Map<String, dynamic>> cachedPreferences() async {
+    if (_authId == null) return {};
+    final doc = await preferenceCache.read(_authId!);
+    return Map<String, dynamic>.from(doc?['value'] as Map? ?? {});
+  }
+
+  void suspend() {
+    _epoch++;
+    _access = _refresh = _authId = _email = null;
+    _actor = null;
+    _user = null;
+    _online.clear();
+    _typing.clear();
+    _pending.clear();
+  }
+
   @override
   bool get isCloud => true;
   String? _access, _refresh, _authId, _email;
@@ -173,11 +236,15 @@ class CloudStore extends ChatStore {
         },
         bytes ?? (json == null ? null : utf8.encode(jsonEncode(json))),
       );
+      if (auth && epoch != _epoch)
+        throw const FormatException('Аккаунт уже изменился');
       if (r.status < 200 || r.status >= 300) {
         String message = 'Сервер вернул ошибку ${r.status}';
+        String? errorCode;
         try {
           final error = jsonDecode(utf8.decode(r.bytes)) as Map;
           final code = error['code'] ?? error['error_code'];
+          errorCode = code?.toString();
           message = switch (code) {
             'invalid_credentials' => 'Проверьте email и пароль',
             'email_not_confirmed' => 'Сначала подтвердите email',
@@ -197,7 +264,7 @@ class CloudStore extends ChatStore {
           };
         } catch (_) {}
         if (message.length > 240) message = message.substring(0, 240);
-        throw FormatException(message);
+        throw CloudFailure(r.status, errorCode, message);
       }
       return r;
     } on SocketException {
@@ -238,12 +305,12 @@ class CloudStore extends ChatStore {
   }
 
   Future<void> _ensureToken() async {
-    if (_access == null)
+    if (_access == null && _refresh == null)
       throw const FormatException('Войдите в облачный профиль');
-    if (_expires.isAfter(DateTime.now())) return;
+    if (_access != null && _expires.isAfter(DateTime.now())) return;
     final running = _refreshing;
     if (running != null) return running;
-    final epoch = _epoch, refresh = _refresh;
+    final epoch = _epoch, refresh = _refresh, identity = _authId;
     final future = () async {
       final data =
           await _json('/auth/v1/token?grant_type=refresh_token', {
@@ -251,11 +318,27 @@ class CloudStore extends ChatStore {
               }, auth: false)
               as Map;
       if (epoch != _epoch) throw const FormatException('Профиль уже закрыт');
+      if (identity != null && (data['user'] as Map)['id'] != identity)
+        throw const CloudFailure(
+          401,
+          'identity_changed',
+          'Сеанс относится к другому аккаунту',
+        );
       _tokens(data);
+      if (sessions != null && _user != null)
+        await sessions!.remember(_authId!, _refresh!, _user!);
     }();
     _refreshing = future;
     try {
       await future;
+    } on CloudFailure catch (e) {
+      if (epoch == _epoch && (e.status == 400 || e.status == 401)) {
+        final id = _authId;
+        suspend();
+        if (id != null) await sessions?.forget(id);
+        onSessionExpired?.call();
+      }
+      rethrow;
     } finally {
       if (identical(_refreshing, future)) _refreshing = null;
     }
@@ -273,9 +356,11 @@ class CloudStore extends ChatStore {
       final row = Map<String, Object?>.from(await _rpc('me') as Map);
       final user = User.from({...row, 'email': _email});
       _actor = user.id;
+      _user = user;
+      if (sessions != null) await sessions!.remember(_authId!, _refresh!, user);
       return user;
     } catch (_) {
-      await signOut();
+      suspend();
       rethrow;
     }
   }
@@ -464,18 +549,57 @@ class CloudStore extends ChatStore {
   @override
   Future<Map<String, dynamic>> preferences(int actor) async {
     _checkActor(actor);
-    return Map<String, dynamic>.from(await _rpc('preferences') as Map);
+    final id = _authId!;
+    try {
+      await _flushPreferences();
+      final value = Map<String, dynamic>.from(await _rpc('preferences') as Map);
+      await preferenceCache.acceptRemote(id, value);
+      return cachedPreferences();
+    } catch (_) {
+      final doc = await preferenceCache.read(id);
+      if (doc != null) return Map<String, dynamic>.from(doc['value'] as Map);
+      rethrow;
+    }
+  }
+
+  Future<void>? _preferenceSync;
+  Future<void> _flushPreferences() {
+    final running = _preferenceSync;
+    if (running != null) return running;
+    final id = _authId, epoch = _epoch;
+    final future = () async {
+      if (id == null) return;
+      while (epoch == _epoch) {
+        final doc = await preferenceCache.read(id);
+        if (doc == null || doc['pending'] != true) return;
+        await _rpc('save_preferences', {'p_value': doc['value']});
+        if (epoch != _epoch) return;
+        await preferenceCache.synced(id, doc['revision'] as int);
+      }
+    }();
+    _preferenceSync = future;
+    return future.whenComplete(() {
+      if (identical(_preferenceSync, future)) _preferenceSync = null;
+    });
   }
 
   @override
   Future<void> savePreferences(int actor, Map<String, dynamic> value) async {
     _checkActor(actor);
-    await _rpc('save_preferences', {'p_value': value});
+    await preferenceCache.edit(_authId!, value);
+    try {
+      await _flushPreferences();
+    } on CloudFailure catch (e) {
+      if (e.status == 400 || e.status == 401 || e.status == 403) rethrow;
+    } on FormatException {
+      /* Durable offline changes retry on heartbeat. */
+    }
   }
 
   @override
   Future<void> heartbeat({required bool foreground, int? typingChat}) async {
     if (_actor == null) return;
+    await _flushPreferences();
     final rows =
         await _rpc('presence', {
               'p_device': _device,
@@ -502,16 +626,9 @@ class CloudStore extends ChatStore {
       _typing[(actor, chat)]?.isAfter(DateTime.now()) ?? false;
   @override
   Future<void> signOut() async {
-    final access = _access;
-    _epoch++;
-    _access = null;
-    _refresh = null;
-    _actor = null;
-    _authId = null;
-    _email = null;
-    _online.clear();
-    _typing.clear();
-    _pending.clear();
+    final access = _access, identity = _authId;
+    suspend();
+    if (identity != null) await sessions?.forget(identity);
     if (access == null) return;
     try {
       await transport(
@@ -524,4 +641,10 @@ class CloudStore extends ChatStore {
       /* Local tokens have already been discarded. */
     }
   }
+}
+
+class CloudFailure extends FormatException {
+  final int status;
+  final String? code;
+  const CloudFailure(this.status, this.code, String message) : super(message);
 }

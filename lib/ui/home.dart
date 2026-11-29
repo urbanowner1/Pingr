@@ -29,12 +29,11 @@ Future<void> accounts(BuildContext context) async {
                   : null,
               onTap: () => Navigator.pop(ctx, u.id),
             ),
-          if (!s.store.isCloud)
-            ListTile(
-              leading: const Icon(CupertinoIcons.person_add),
-              title: const Text('Войти в другой профиль'),
-              onTap: () => Navigator.pop(ctx, -1),
-            ),
+          ListTile(
+            leading: const Icon(CupertinoIcons.person_add),
+            title: const Text('Войти в другой профиль'),
+            onTap: () => Navigator.pop(ctx, -1),
+          ),
           ListTile(
             leading: const Icon(CupertinoIcons.lock),
             title: const Text('Выйти из текущего профиля'),
@@ -50,13 +49,21 @@ Future<void> accounts(BuildContext context) async {
     return;
   }
   if (choice == -1) {
+    final actor = s.active?.id, previous = s.beginAdditionalAccount();
     await Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => const AuthScreen(additional: true)),
     );
+    s.finishAdditionalAccount(previous, actor);
     return;
   }
-  if (choice != s.active?.id) await s.activate(s.unlocked[choice]!);
+  if (choice != s.active?.id) {
+    try {
+      await s.activate(s.unlocked[choice]!);
+    } catch (e) {
+      if (context.mounted) report(context, e);
+    }
+  }
 }
 
 class HomeScreen extends StatefulWidget {
