@@ -6,6 +6,7 @@ import 'package:pingr/data/session.dart';
 import 'package:pingr/data/app_lock.dart';
 import 'package:pingr/main.dart';
 import 'package:pingr/ui/device_settings.dart';
+import 'package:pingr/ui/message_selection.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'bubbles_layout_test.dart' show settleDb;
 import 'device_features_test.dart' show Vault;
@@ -93,6 +94,26 @@ void main() {
       await tester.tap(find.byKey(ValueKey('bubble-${ids[1]}')));
       await tester.pumpAndSettle();
       expect(find.text('Выбрано: 2'), findsOneWidget);
+      expect(find.byType(MessageSelectionRow), findsNWidgets(2));
+      for (final id in ids) {
+        expect(
+          tester
+              .widget<Container>(find.byKey(ValueKey('bubble-$id')))
+              .foregroundDecoration,
+          isNull,
+        );
+      }
+      for (final id in ids) {
+        await tester.tap(find.byKey(ValueKey('bubble-$id')));
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('Выбрано: 0'), findsOneWidget);
+      expect(find.byType(MessageSelectionRow), findsNWidgets(2));
+      for (final id in ids) {
+        await tester.tap(find.byKey(ValueKey('bubble-$id')));
+        await tester.pumpAndSettle();
+      }
+
       await tester.tap(find.byTooltip('Удалить выбранные'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('У меня'));

@@ -10,7 +10,6 @@ class CallController extends ChangeNotifier {
   CallController(this.session);
   RTCPeerConnection? _peer;
   MediaStream? _local;
-  RTCVideoRenderer? _audio;
   int? id, chat, caller, callee;
   String state = 'idle', error = '';
   bool _disposed = false;
@@ -62,8 +61,6 @@ class CallController extends ChangeNotifier {
   }
 
   Future<void> _prepare() async {
-    _audio = RTCVideoRenderer();
-    await _audio!.initialize();
     final ice = <Map<String, dynamic>>[
       {'urls': 'stun:stun.l.google.com:19302'},
     ];
@@ -80,9 +77,6 @@ class CallController extends ChangeNotifier {
       'iceServers': ice,
       'sdpSemantics': 'unified-plan',
     });
-    _peer!.onTrack = (e) {
-      if (e.streams.isNotEmpty) _audio?.srcObject = e.streams.first;
-    };
     _peer!.onConnectionState = (s) {
       if (s == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
         state = 'connected';
@@ -113,13 +107,17 @@ class CallController extends ChangeNotifier {
     if (active || busy) throw const FormatException('Завершите текущий звонок');
     busy = true;
     error = '';
-    state = 'preparing';
     chat = chatId;
     _started = DateTime.now();
     _changed();
     try {
       final store = _store;
       final owner = session.active!.id;
+      await store.featureRpc('calls');
+      if (session.active?.id != owner || !identical(session.store, store))
+        throw const FormatException('Профиль сменён');
+      state = 'preparing';
+      _changed();
       await _prepare();
       final offer = await _description('offer');
       if (session.active?.id != owner || !identical(session.store, store))
@@ -133,7 +131,7 @@ class CallController extends ChangeNotifier {
       caller = session.active!.id;
       state = 'calling';
     } catch (e) {
-      error = e.toString();
+      error = '';
       await _cleanup();
       rethrow;
     } finally {
@@ -173,11 +171,15 @@ class CallController extends ChangeNotifier {
   }
 
   Future<void> poll() async {
-    if (_polling || session.active == null || session.store is! CloudStore)
+    if (_polling ||
+        (busy && id == null) ||
+        session.active == null ||
+        session.store is! CloudStore)
       return;
     _polling = true;
     try {
       final rows = (await _store.featureRpc('calls') as List).cast<Map>();
+      if (busy && id == null) return;
       if (!active) {
         final next = rows
             .where(
@@ -274,13 +276,8 @@ class CallController extends ChangeNotifier {
     }
     await _local?.dispose();
     await _peer?.close();
-    if (_audio != null) {
-      _audio!.srcObject = null;
-      await _audio!.dispose();
-    }
     _peer = null;
     _local = null;
-    _audio = null;
     incoming = null;
     id = null;
     chat = null;

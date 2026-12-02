@@ -5,6 +5,7 @@ import '../data/chat_store.dart';
 import '../data/nonce.dart';
 import '../data/device_runtime.dart';
 import 'chat_wallpaper.dart';
+import 'message_selection.dart';
 import 'dart:math' as math;
 import 'package:record/record.dart';
 import 'package:desktop_drop/desktop_drop.dart';
@@ -40,7 +41,7 @@ class DialogScreen extends StatefulWidget {
 
 class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
   final selection = <int>{};
-  bool batchBusy = false;
+  bool batchBusy = false, selecting = false;
   DateTime? dateFilter;
   String? scheduleSignature, scheduleNonce;
   final recordClock = Stopwatch();
@@ -466,6 +467,21 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
     }
   }
 
+  void enterSelection([Message? message]) {
+    focus.unfocus();
+    setState(() {
+      selecting = true;
+      if (message != null) selection.add(message.id);
+    });
+  }
+
+  void exitSelection() {
+    setState(() {
+      selecting = false;
+      selection.clear();
+    });
+  }
+
   void toggleSelected(Message m) {
     setState(() {
       if (!selection.add(m.id)) selection.remove(m.id);
@@ -535,7 +551,7 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
         }
       }
       if (mounted) {
-        setState(() => selection.clear());
+        exitSelection();
         report(context, 'Переслано: $sent');
       }
     } catch (e) {
@@ -586,6 +602,7 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
         if (mounted) setState(() => selection.remove(m.id));
       }
       await reload();
+      if (mounted && selection.isEmpty) exitSelection();
     } catch (e) {
       if (mounted) report(context, e);
     } finally {
@@ -796,10 +813,7 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
       case 'scheduled':
         await scheduledMessages();
       case 'select':
-        setState(() {
-          final first = rows.where((m) => !m.deleted && !m.hidden).firstOrNull;
-          if (first != null) selection.add(first.id);
-        });
+        enterSelection();
     }
   }
 
@@ -992,11 +1006,11 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
     );
     if (value == null || !mounted) return;
     if (value == 'select') {
-      toggleSelected(m);
+      enterSelection(m);
       return;
     }
     if (value == 'forward') {
-      setState(() => selection.add(m.id));
+      enterSelection(m);
       await forwardSelected();
       return;
     }
@@ -1083,9 +1097,11 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
         mine = m.senderId == actor;
     final fg = messageForeground(scheme, a, mine);
     final time = DateTime.fromMillisecondsSinceEpoch(m.timestamp);
-    return Dismissible(
+    final content = Dismissible(
       key: ValueKey(m.id),
-      direction: DismissDirection.endToStart,
+      direction: selecting
+          ? DismissDirection.none
+          : DismissDirection.endToStart,
       background: const Align(
         alignment: Alignment.centerRight,
         child: Icon(CupertinoIcons.reply),
@@ -1097,8 +1113,7 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
       child: Align(
         alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
         child: GestureDetector(
-          onTap: selection.isEmpty ? null : () => toggleSelected(m),
-          onLongPress: () => selection.isEmpty ? menu(m) : toggleSelected(m),
+          onLongPress: () => menu(m),
           onSecondaryTap: () => menu(m),
           child: Container(
             key: ValueKey('bubble-${m.id}'),
@@ -1112,13 +1127,6 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
               a.messagePadding + (mine ? 10 : 3),
               a.messagePadding - 3,
             ),
-            foregroundDecoration: selection.contains(m.id)
-                ? BoxDecoration(
-                    color: scheme.primary.withValues(alpha: .25),
-                    border: Border.all(color: scheme.primary, width: 2),
-                    borderRadius: BorderRadius.circular(a.bubble),
-                  )
-                : null,
             decoration: messageDecoration(scheme, a, mine, tail: tail),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.end,
@@ -1258,6 +1266,14 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
         ),
       ),
     );
+    return selecting
+        ? MessageSelectionRow(
+            key: ValueKey('selection-${m.id}'),
+            selected: selection.contains(m.id),
+            onToggle: () => toggleSelected(m),
+            child: content,
+          )
+        : content;
   }
 
   Widget contextStrip(
@@ -1583,7 +1599,7 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
-                if (selection.isNotEmpty)
+                if (selecting)
                   Material(
                     color: scheme.primaryContainer,
                     child: Wrap(
@@ -1592,20 +1608,22 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
                         action(
                           'Снять выделение',
                           CupertinoIcons.xmark,
-                          batchBusy
-                              ? null
-                              : () => setState(() => selection.clear()),
+                          batchBusy ? null : exitSelection,
                         ),
                         Text('Выбрано: ${selection.length}'),
                         action(
                           'Переслать выбранные',
                           CupertinoIcons.arrowshape_turn_up_right,
-                          batchBusy ? null : forwardSelected,
+                          batchBusy || selection.isEmpty
+                              ? null
+                              : forwardSelected,
                         ),
                         action(
                           'Удалить выбранные',
                           CupertinoIcons.trash,
-                          batchBusy ? null : deleteSelected,
+                          batchBusy || selection.isEmpty
+                              ? null
+                              : deleteSelected,
                         ),
                         TextButton(
                           onPressed: batchBusy
@@ -1654,206 +1672,211 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
                     onTap: showPins,
                   ),
                 Expanded(child: historyPane()),
-                Container(
-                  decoration: BoxDecoration(
-                    color: scheme.surfaceContainer,
-                    border: Border(
-                      top: BorderSide(color: scheme.outlineVariant, width: .5),
-                    ),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (editing != null)
-                        contextStrip(
-                          CupertinoIcons.pencil,
-                          'Редактирование сообщения',
-                          'Отменить редактирование',
-                          sending ? null : cancelEdit,
+                if (!selecting)
+                  Container(
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainer,
+                      border: Border(
+                        top: BorderSide(
+                          color: scheme.outlineVariant,
+                          width: .5,
                         ),
-                      if (recording)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
+                      ),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (editing != null)
+                          contextStrip(
+                            CupertinoIcons.pencil,
+                            'Редактирование сообщения',
+                            'Отменить редактирование',
+                            sending ? null : cancelEdit,
                           ),
+                        if (recording)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            child: Row(
+                              children: [
+                                action(
+                                  'Отменить запись',
+                                  CupertinoIcons.trash,
+                                  recordBusy
+                                      ? null
+                                      : () => toggleRecording(discard: true),
+                                ),
+                                Expanded(
+                                  child: SizedBox(
+                                    height: 32,
+                                    child: CustomPaint(
+                                      painter: WavePainter(
+                                        recordBars,
+                                        1,
+                                        scheme.primary,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Text(
+                                  '${audioTime(Duration(seconds: recordSeconds))} / 5:00',
+                                ),
+                                action(
+                                  recordPaused
+                                      ? 'Продолжить запись'
+                                      : 'Пауза записи',
+                                  recordPaused
+                                      ? CupertinoIcons.play_fill
+                                      : CupertinoIcons.pause_fill,
+                                  recordBusy ? null : pauseRecording,
+                                ),
+                                action(
+                                  'Завершить запись',
+                                  CupertinoIcons.stop_circle,
+                                  recordBusy ? null : toggleRecording,
+                                ),
+                              ],
+                            ),
+                          ),
+                        if (reply != null)
+                          contextStrip(
+                            CupertinoIcons.reply,
+                            reply!.text.isEmpty ? 'Вложение' : reply!.text,
+                            'Убрать цитату',
+                            sending ? null : () => setState(() => reply = null),
+                          ),
+                        if (attachment != null)
+                          contextStrip(
+                            CupertinoIcons.doc,
+                            p.basename(attachment!),
+                            'Убрать файл',
+                            sending ? null : removeAttachment,
+                          ),
+                        if (attachment != null && isVoice(attachment))
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+                            child: VoicePlayer(
+                              key: ValueKey('preview-$attachment'),
+                              store: s.store,
+                              path: attachment!,
+                              localPath: attachment!,
+                              color: scheme.onSurface,
+                              autoLoad: true,
+                            ),
+                          ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(6, 10, 10, 10),
                           child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
-                              action(
-                                'Отменить запись',
-                                CupertinoIcons.trash,
-                                recordBusy
-                                    ? null
-                                    : () => toggleRecording(discard: true),
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 4),
+                                child: action(
+                                  'Прикрепить файл',
+                                  CupertinoIcons.paperclip,
+                                  sending || recording || editing != null
+                                      ? null
+                                      : pick,
+                                ),
                               ),
+                              const SizedBox(width: 3),
                               Expanded(
-                                child: SizedBox(
-                                  height: 32,
-                                  child: CustomPaint(
-                                    painter: WavePainter(
-                                      recordBars,
-                                      1,
-                                      scheme.primary,
+                                child: EmojiInput(
+                                  controller: input,
+                                  builder: (fieldKey) => TextField(
+                                    key: fieldKey,
+                                    controller: input,
+                                    focusNode: focus,
+                                    enabled: !sending && !recording,
+                                    autocorrect: s.appearance.spellCheck,
+                                    enableSuggestions: s.appearance.spellCheck,
+                                    keyboardType: TextInputType.multiline,
+                                    textInputAction: s.appearance.sendOnEnter
+                                        ? TextInputAction.send
+                                        : TextInputAction.newline,
+                                    onSubmitted: s.appearance.sendOnEnter
+                                        ? (_) => send()
+                                        : null,
+                                    minLines: 1,
+                                    maxLines: 5,
+                                    onChanged: (value) => editing == null
+                                        ? s.edit(actor, c.id, value)
+                                        : null,
+                                    decoration: InputDecoration(
+                                      hintText: 'Сообщение',
+                                      isDense: true,
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                            horizontal: 16,
+                                            vertical: 12,
+                                          ),
+                                      suffixIcon: !s.appearance.emojiButton
+                                          ? null
+                                          : action(
+                                              'Эмодзи',
+                                              CupertinoIcons.smiley,
+                                              sending ? null : chooseEmoji,
+                                            ),
                                     ),
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 12),
-                              Text(
-                                '${audioTime(Duration(seconds: recordSeconds))} / 5:00',
-                              ),
-                              action(
-                                recordPaused
-                                    ? 'Продолжить запись'
-                                    : 'Пауза записи',
-                                recordPaused
-                                    ? CupertinoIcons.play_fill
-                                    : CupertinoIcons.pause_fill,
-                                recordBusy ? null : pauseRecording,
-                              ),
-                              action(
-                                'Завершить запись',
-                                CupertinoIcons.stop_circle,
-                                recordBusy ? null : toggleRecording,
+                              if (!recording && editing == null)
+                                action(
+                                  'Записать голосовое',
+                                  CupertinoIcons.mic,
+                                  recordBusy || sending || attachment != null
+                                      ? null
+                                      : toggleRecording,
+                                ),
+                              const SizedBox(width: 6),
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 3),
+                                child: ValueListenableBuilder<TextEditingValue>(
+                                  valueListenable: input,
+                                  builder: (_, value, __) => IconButton.filled(
+                                    tooltip: editing != null
+                                        ? 'Сохранить изменения'
+                                        : 'Отправить',
+                                    onPressed:
+                                        sending ||
+                                            recording ||
+                                            recordBusy ||
+                                            (value.text.trim().isEmpty &&
+                                                attachment == null &&
+                                                editing == null)
+                                        ? null
+                                        : send,
+                                    style: IconButton.styleFrom(
+                                      minimumSize: const Size(44, 44),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                    ),
+                                    icon: sending
+                                        ? const SizedBox(
+                                            width: 18,
+                                            height: 18,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          )
+                                        : const Icon(
+                                            CupertinoIcons.paperplane,
+                                            size: 20,
+                                          ),
+                                  ),
+                                ),
                               ),
                             ],
                           ),
                         ),
-                      if (reply != null)
-                        contextStrip(
-                          CupertinoIcons.reply,
-                          reply!.text.isEmpty ? 'Вложение' : reply!.text,
-                          'Убрать цитату',
-                          sending ? null : () => setState(() => reply = null),
-                        ),
-                      if (attachment != null)
-                        contextStrip(
-                          CupertinoIcons.doc,
-                          p.basename(attachment!),
-                          'Убрать файл',
-                          sending ? null : removeAttachment,
-                        ),
-                      if (attachment != null && isVoice(attachment))
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-                          child: VoicePlayer(
-                            key: ValueKey('preview-$attachment'),
-                            store: s.store,
-                            path: attachment!,
-                            localPath: attachment!,
-                            color: scheme.onSurface,
-                            autoLoad: true,
-                          ),
-                        ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(6, 10, 10, 10),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 4),
-                              child: action(
-                                'Прикрепить файл',
-                                CupertinoIcons.paperclip,
-                                sending || recording || editing != null
-                                    ? null
-                                    : pick,
-                              ),
-                            ),
-                            const SizedBox(width: 3),
-                            Expanded(
-                              child: EmojiInput(
-                                controller: input,
-                                builder: (fieldKey) => TextField(
-                                  key: fieldKey,
-                                  controller: input,
-                                  focusNode: focus,
-                                  enabled: !sending && !recording,
-                                  autocorrect: s.appearance.spellCheck,
-                                  enableSuggestions: s.appearance.spellCheck,
-                                  keyboardType: TextInputType.multiline,
-                                  textInputAction: s.appearance.sendOnEnter
-                                      ? TextInputAction.send
-                                      : TextInputAction.newline,
-                                  onSubmitted: s.appearance.sendOnEnter
-                                      ? (_) => send()
-                                      : null,
-                                  minLines: 1,
-                                  maxLines: 5,
-                                  onChanged: (value) => editing == null
-                                      ? s.edit(actor, c.id, value)
-                                      : null,
-                                  decoration: InputDecoration(
-                                    hintText: 'Сообщение',
-                                    isDense: true,
-                                    contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 16,
-                                      vertical: 12,
-                                    ),
-                                    suffixIcon: !s.appearance.emojiButton
-                                        ? null
-                                        : action(
-                                            'Эмодзи',
-                                            CupertinoIcons.smiley,
-                                            sending ? null : chooseEmoji,
-                                          ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            if (!recording && editing == null)
-                              action(
-                                'Записать голосовое',
-                                CupertinoIcons.mic,
-                                recordBusy || sending || attachment != null
-                                    ? null
-                                    : toggleRecording,
-                              ),
-                            const SizedBox(width: 6),
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 3),
-                              child: ValueListenableBuilder<TextEditingValue>(
-                                valueListenable: input,
-                                builder: (_, value, __) => IconButton.filled(
-                                  tooltip: editing != null
-                                      ? 'Сохранить изменения'
-                                      : 'Отправить',
-                                  onPressed:
-                                      sending ||
-                                          recording ||
-                                          recordBusy ||
-                                          (value.text.trim().isEmpty &&
-                                              attachment == null &&
-                                              editing == null)
-                                      ? null
-                                      : send,
-                                  style: IconButton.styleFrom(
-                                    minimumSize: const Size(44, 44),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(14),
-                                    ),
-                                  ),
-                                  icon: sending
-                                      ? const SizedBox(
-                                          width: 18,
-                                          height: 18,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                          ),
-                                        )
-                                      : const Icon(
-                                          CupertinoIcons.paperplane,
-                                          size: 20,
-                                        ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
               ],
             ),
           ),

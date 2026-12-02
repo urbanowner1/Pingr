@@ -44,6 +44,11 @@ Future<void> main(List<String> args) async {
   }
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks([
+      'Pingr · MIT',
+    ], await rootBundle.loadString('LICENSE'));
+  });
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks([
       'Inter',
     ], await rootBundle.loadString('assets/fonts/OFL.txt'));
   });
@@ -113,15 +118,36 @@ class Pingr extends StatefulWidget {
 }
 
 class _PingrState extends State<Pingr> with WidgetsBindingObserver {
+  final _messenger = GlobalKey<ScaffoldMessengerState>();
+  String _lastCallError = '';
+  void _callFeedback() {
+    final text = widget.services?.calls.error ?? '';
+    if (text.isEmpty) {
+      _lastCallError = '';
+      return;
+    }
+    if (text == _lastCallError) return;
+    _lastCallError = text;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final message = text.replaceFirst(RegExp(r'^FormatException:\s*'), '');
+      _messenger.currentState
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(message)));
+    });
+  }
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.services?.calls.addListener(_callFeedback);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    widget.services?.calls.removeListener(_callFeedback);
     super.dispose();
   }
 
@@ -149,6 +175,7 @@ class _PingrState extends State<Pingr> with WidgetsBindingObserver {
               widget.session.cloudConfig?.url,
               widget.session.active?.id,
             )),
+            scaffoldMessengerKey: _messenger,
             title: 'Pingr',
             debugShowCheckedModeBanner: false,
             builder: (context, child) => TooltipVisibility(
@@ -170,16 +197,6 @@ class _PingrState extends State<Pingr> with WidgetsBindingObserver {
                               child!,
                               if (widget.services!.calls.active)
                                 CallOverlay(call: widget.services!.calls),
-                              if (!widget.services!.calls.active &&
-                                  widget.services!.calls.error.isNotEmpty)
-                                Positioned(
-                                  top: 0,
-                                  left: 0,
-                                  right: 0,
-                                  child: CallStatusBanner(
-                                    call: widget.services!.calls,
-                                  ),
-                                ),
                             ],
                           ),
                         ),

@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import '../data/calls.dart';
+import 'shared.dart';
 
 class CallOverlay extends StatelessWidget {
   final CallController call;
@@ -24,10 +25,7 @@ class CallOverlay extends StatelessWidget {
         try {
           await f();
         } catch (e) {
-          if (context.mounted)
-            ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(SnackBar(content: Text(e.toString())));
+          if (context.mounted && call.error.isEmpty) report(context, e);
         }
       }
 
@@ -123,24 +121,5 @@ class CallOverlay extends StatelessWidget {
         ),
       );
     },
-  );
-}
-
-class CallStatusBanner extends StatelessWidget {
-  final CallController call;
-  const CallStatusBanner({super.key, required this.call});
-  @override
-  Widget build(BuildContext context) => SafeArea(
-    child: Material(
-      color: Theme.of(context).colorScheme.errorContainer,
-      child: ListTile(
-        title: Text(call.error, maxLines: 3, overflow: TextOverflow.ellipsis),
-        trailing: IconButton(
-          tooltip: 'Закрыть сообщение о звонке',
-          onPressed: call.clearError,
-          icon: const Icon(CupertinoIcons.xmark),
-        ),
-      ),
-    ),
   );
 }

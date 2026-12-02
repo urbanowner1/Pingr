@@ -921,7 +921,10 @@ class _AboutPingr extends StatelessWidget {
           Card(
             child: ListTile(
               leading: const Icon(CupertinoIcons.doc_text),
-              title: const Text('Лицензии'),
+              title: const Text('Лицензии · MIT'),
+              subtitle: const Text(
+                'Код Pingr — MIT; Apple Emoji и зависимости — на отдельных условиях.',
+              ),
               trailing: const Icon(CupertinoIcons.chevron_right, size: 14),
               onTap: () => showLicensePage(
                 context: context,

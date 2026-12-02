@@ -95,7 +95,9 @@ class AppServices extends ChangeNotifier with WindowListener, TrayListener {
     final file = File(p.join(session.localStore.root.path, 'tray.ico'));
     await file.parent.create(recursive: true);
     await file.writeAsBytes(
-      (await rootBundle.load('windows/runner/resources/app_icon.ico')).buffer.asUint8List(),
+      (await rootBundle.load(
+        'windows/runner/resources/app_icon.ico',
+      )).buffer.asUint8List(),
     );
     await trayManager.setIcon(file.path);
     await trayManager.setToolTip('Pingr');
