@@ -15,28 +15,14 @@ class PingrMark extends StatelessWidget {
   final double size;
   const PingrMark({super.key, this.size = 42});
   @override
-  Widget build(BuildContext context) => Container(
-    width: size,
-    height: size,
-    decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(size * .3),
-      gradient: const LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [Color(0xFF398BFA), Color(0xFF155BCB)],
-      ),
-      boxShadow: [
-        BoxShadow(
-          color: const Color(0xFF1A73E8).withValues(alpha: .2),
-          blurRadius: size * .45,
-          offset: Offset(0, size * .12),
-        ),
-      ],
-    ),
-    child: Icon(
-      CupertinoIcons.chat_bubble_2,
-      color: Colors.white,
-      size: size * .56,
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(size * .25),
+    child: Image.asset(
+      'assets/brand/pingr.png',
+      width: size,
+      height: size,
+      fit: BoxFit.cover,
+      excludeFromSemantics: true,
     ),
   );
 }

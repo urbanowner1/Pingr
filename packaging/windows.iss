@@ -17,6 +17,7 @@ OutputDir=..\dist
 OutputBaseFilename=Pingr-Setup
 Compression=lzma2
 SolidCompression=yes
+SetupIconFile=..\windows\runner\resources\app_icon.ico
 WizardStyle=modern
 DisableWelcomePage=no
 CloseApplications=yes

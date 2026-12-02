@@ -6,6 +6,7 @@ import '../data/nonce.dart';
 import '../data/device_runtime.dart';
 import 'chat_wallpaper.dart';
 import 'message_selection.dart';
+import 'server_setup.dart';
 import 'dart:math' as math;
 import 'package:record/record.dart';
 import 'package:desktop_drop/desktop_drop.dart';
@@ -463,7 +464,13 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
       if (service == null) throw const FormatException('Связь недоступна');
       await service.calls.start(widget.chat.id);
     } catch (e) {
-      if (mounted) report(context, e);
+      if (!mounted) return;
+      final store = s.store;
+      if (e is CloudFailure && e.code == 'PGRST202' && store is CloudStore) {
+        await showCallServerSetup(context, store.config.url);
+      } else {
+        report(context, e);
+      }
     }
   }
 
