@@ -6,6 +6,8 @@ import '../data/nonce.dart';
 import '../data/device_runtime.dart';
 import 'chat_wallpaper.dart';
 import 'message_selection.dart';
+import '../data/stickers.dart';
+import 'stickers.dart';
 import 'server_setup.dart';
 import 'dart:math' as math;
 import 'package:record/record.dart';
@@ -301,6 +303,33 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
     }
   }
 
+  bool get botChat => widget.chat.isBot || widget.peer?.isBot == true;
+  Future<void> chooseSticker() async {
+    final sticker = await showModalBottomSheet<PingrSticker>(
+      context: context,
+      showDragHandle: true,
+      builder: (_) => const StickerPicker(),
+    );
+    if (sticker == null || !mounted || sending) return;
+    setState(() => sending = true);
+    try {
+      await s.store.send(
+        widget.chat.id,
+        actor,
+        sticker.message,
+        reply: reply?.id,
+      );
+      if (mounted) {
+        setState(() => reply = null);
+        await reload();
+      }
+    } catch (e) {
+      if (mounted) report(context, e);
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
   Future<void> chooseEmoji() async {
     final emoji = await showModalBottomSheet<String>(
       context: context,
@@ -545,7 +574,7 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
           await s.store.send(
             target.id,
             actor,
-            '↪ Переслано\n${m.text}',
+            stickerFromText(m.text) != null ? m.text : '↪ Переслано\n${m.text}',
             source: file?.path,
           );
           sent++;
@@ -858,7 +887,7 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
                 ListTile(
                   leading: const Icon(CupertinoIcons.pin),
                   title: EmojiText(
-                    m.text.isEmpty ? 'Вложение' : m.text,
+                    m.text.isEmpty ? 'Вложение' : stickerLabel(m.text),
                     size: 14,
                   ),
                   subtitle: Text(
@@ -985,7 +1014,9 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
               title: const Text('Переслать'),
               onTap: () => Navigator.pop(ctx, 'forward'),
             ),
-            if (m.senderId == actor && !isVoice(m.mediaPath))
+            if (m.senderId == actor &&
+                !isVoice(m.mediaPath) &&
+                stickerFromText(m.text) == null)
               ListTile(
                 leading: const Icon(CupertinoIcons.pencil),
                 title: const Text('Редактировать'),
@@ -1134,7 +1165,9 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
               a.messagePadding + (mine ? 10 : 3),
               a.messagePadding - 3,
             ),
-            decoration: messageDecoration(scheme, a, mine, tail: tail),
+            decoration: stickerFromText(m.text) != null
+                ? null
+                : messageDecoration(scheme, a, mine, tail: tail),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               mainAxisSize: MainAxisSize.min,
@@ -1152,13 +1185,18 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
                       ),
                     ),
                     child: Text(
-                      m.quote!,
+                      stickerLabel(m.quote!),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(color: fg, fontStyle: FontStyle.italic),
                     ),
                   ),
-                if (m.text.isNotEmpty)
+                if (stickerFromText(m.text) != null)
+                  StickerImage(
+                    stickerFromText(m.text)!,
+                    size: math.min(176.0, math.max(80.0, paneWidth * .4)),
+                  ),
+                if (m.text.isNotEmpty && stickerFromText(m.text) == null)
                   EmojiText(
                     visibleMessageText(m.text),
                     size: a.font,
@@ -1505,20 +1543,29 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      c.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            c.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        if (botChat) const BotBadge(),
+                      ],
                     ),
                     const SizedBox(height: 3),
                     ValueListenableBuilder<int>(
                       valueListenable: s.presence,
                       builder: (_, __, ___) => Text(
-                        c.isSelf
+                        botChat
+                            ? 'Автоматический аккаунт'
+                            : c.isSelf
                             ? 'Личные заметки'
                             : s.appearance.showUsername && widget.peer != null
                             ? '@${widget.peer!.username}'
@@ -1549,7 +1596,7 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
             ],
           ),
           actions: [
-            if (!c.isSelf)
+            if (!c.isSelf && !botChat)
               action(
                 'Позвонить',
                 CupertinoIcons.phone,
@@ -1586,6 +1633,35 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
           child: SafeArea(
             child: Column(
               children: [
+                if (botChat)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 6,
+                    ),
+                    child: Text(
+                      'БОТ · Сообщения передаются внешнему сервису владельца бота.',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                if (botChat &&
+                    s.store is CloudStore &&
+                    (s.store as CloudStore).botError(c.id) != null)
+                  ListTile(
+                    dense: true,
+                    title: const Text('Бот не ответил'),
+                    subtitle: Text((s.store as CloudStore).botError(c.id)!),
+                    trailing: TextButton(
+                      onPressed: () async {
+                        await (s.store as CloudStore).retryBotReply(c.id);
+                        if (mounted) await reload();
+                      },
+                      child: const Text('Повторить'),
+                    ),
+                  ),
                 if (searching)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(18, 10, 18, 8),
@@ -1751,7 +1827,9 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
                         if (reply != null)
                           contextStrip(
                             CupertinoIcons.reply,
-                            reply!.text.isEmpty ? 'Вложение' : reply!.text,
+                            reply!.text.isEmpty
+                                ? 'Вложение'
+                                : stickerLabel(reply!.text),
                             'Убрать цитату',
                             sending ? null : () => setState(() => reply = null),
                           ),
@@ -1831,6 +1909,12 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
                                   ),
                                 ),
                               ),
+                              if (!recording && editing == null)
+                                action(
+                                  'Стикеры',
+                                  CupertinoIcons.square_favorites,
+                                  sending ? null : chooseSticker,
+                                ),
                               if (!recording && editing == null)
                                 action(
                                   'Записать голосовое',

@@ -2,9 +2,11 @@ typedef RowData = Map<String, Object?>;
 
 class User {
   final int id;
+  final bool isBot;
   final String email, username, displayName, avatarPath;
   User.from(RowData r)
-    : id = r['id'] as int,
+    : isBot = r['is_bot'] == true || r['is_bot'] == 1,
+      id = r['id'] as int,
       email = r['email'] as String,
       username = r['username'] as String,
       displayName = r['display_name'] as String,
@@ -14,11 +16,12 @@ class User {
 class Chat {
   final int id;
   final String title, preview;
-  final bool isSelf;
+  final bool isSelf, isBot;
   final int? peerId;
   final int unread;
   Chat.from(RowData r)
-    : id = r['id'] as int,
+    : isBot = r['is_bot'] == true || r['is_bot'] == 1,
+      id = r['id'] as int,
       title = r['title'] as String,
       preview = (r['preview'] as String?) ?? '',
       isSelf = r['is_self'] == 1,

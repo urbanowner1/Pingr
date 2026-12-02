@@ -1,0 +1,186 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Боты на Python — Pingr</title><link rel="icon" href="assets/pingr.png"><style>
+:root{color-scheme:dark;--bg:#0b1220;--card:#141f31;--line:#293952;--text:#edf3ff;--muted:#a8b8ce;--blue:#6ba6ff}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.65 system-ui,sans-serif}a{color:var(--blue)}nav{display:flex;align-items:center;gap:12px;padding:20px 6%;border-bottom:1px solid var(--line)}nav img{width:36px;border-radius:10px}nav a:last-child{margin-left:auto}main{max-width:980px;margin:auto;padding:40px 24px 80px}h1{font-size:clamp(34px,6vw,58px);line-height:1.1;letter-spacing:-2px}h2{font-size:26px;margin-top:44px}h3{margin-top:24px}.lead{font-size:20px;color:var(--muted)}.badge{font-size:11px;border:1px solid var(--blue);border-radius:7px;padding:3px 8px;letter-spacing:1px;color:var(--blue)}.card{padding:24px;background:var(--card);border:1px solid var(--line);border-radius:20px;margin:20px 0}.note{border-left:3px solid var(--blue);padding:12px 20px;background:#172b47;border-radius:0 12px 12px 0}pre{white-space:pre;overflow:auto;background:#080e18;border:1px solid var(--line);border-radius:14px;padding:20px;font-size:13px}code{font-family:ui-monospace,Consolas,monospace}button{background:#1a73e8;color:white;border:0;border-radius:10px;padding:9px 14px;cursor:pointer;font:inherit;font-size:13px}table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;padding:12px;border-bottom:1px solid var(--line)}.scroll{overflow:auto}li{margin:8px 0}.muted{color:var(--muted)}summary{cursor:pointer;color:var(--blue)}footer{margin-top:50px;color:var(--muted);font-size:13px}
+</style></head><body><nav><img src="assets/pingr.png" alt=""><strong>Pingr</strong><span class="badge">BOT API v1</span><a href="index.html">На главную</a></nav><main>
+<p class="muted">Документация для владельцев ботов · Windows и Android · сборка 17</p><h1>Твой бот.<br>Твой Python.</h1><p class="lead">Создай бота через PingrFather, укажи URL и API-ключ — и отвечай на сообщения из своего Python-приложения.</p>
+<div class="note">GitHub Pages публикует эту инструкцию. Python-сервер здесь не запускается: ему нужен отдельный хостинг с публичным HTTPS URL.</div>
+<div class="card"><strong>Как проходит сообщение</strong><p>Клиент Pingr сохраняет сообщение → авторизованная функция pingr-bot проверяет владельца сообщения → отправляет POST на твой URL → сохраняет ответ от имени бота. Другие пользователи не получают API-ключ. Все боты отмечены плашкой <span class="badge">БОТ</span>.</p></div>
+<h2>1. Один раз подготовь сервер Pingr</h2><p>Этот раздел выполняет владелец проекта Supabase. Если он уже настроил ботов, переходи к шагу 2.</p><ol><li>В SQL Editor выполни <a href="https://github.com/urbanowner1/Pingr/blob/main/backend/migrations/004_bots.sql">004_bots.sql</a> после миграций 001–003. Базу пересоздавать не нужно.</li><li>Склонируй актуальный репозиторий Pingr и открой терминал в его папке. Разверни функцию из <code>supabase/functions/pingr-bot</code>:</li></ol>
+<pre id="deploy">git clone https://github.com/urbanowner1/Pingr.git
+cd Pingr
+npx supabase login
+npx supabase functions deploy pingr-bot --project-ref PROJECT_REF --no-verify-jwt
+npx supabase secrets set --project-ref PROJECT_REF PINGR_BOT_ALLOWED_HOSTS=bot.example.com</pre><button data-copy="deploy">Скопировать команды</button>
+<p>Замени PROJECT_REF на идентификатор своего проекта, а bot.example.com — на домен Python-бота. Несколько доверенных доменов перечисляются через запятую, без протокола и пути. Разрешай только контролируемые тобой домены с публичными адресами. Перенаправления, локальные IP и URL с ключами в параметрах запрещены.</p>
+<p><code>--no-verify-jwt</code> отключает старую проверку шлюза; сама функция обязательно проверяет токен пользователя через Supabase Auth. Служебный ключ Supabase берётся только из окружения Edge Function. Никогда не передавай service_role в Flutter, Python-бот или PingrFather.</p>
+<details><summary>SQL миграции — открыть и скопировать</summary><button data-copy="migration">Скопировать SQL</button><pre id="migration">-- Apply after 001, 002, 003. Additive; existing users and chats are preserved.
+begin;
+alter table pingr_private.profiles alter column auth_id drop not null;
+alter table pingr_private.profiles add column if not exists is_bot boolean not null default false;
+do $$ begin
+ if not exists(select 1 from pg_constraint where conname=&#x27;pingr_profile_identity&#x27; and conrelid=&#x27;pingr_private.profiles&#x27;::regclass) then
+ alter table pingr_private.profiles add constraint pingr_profile_identity check((is_bot and auth_id is null) or (not is_bot and auth_id is not null));
+ end if;
+end $$;
+create table if not exists pingr_private.bot_connections (
+ bot_id bigint primary key references pingr_private.profiles(id) on delete cascade,
+ owner_id bigint not null references pingr_private.profiles(id) on delete cascade,
+ endpoint text not null,
+ api_key text not null,
+ enabled boolean not null default true
+);
+create table if not exists pingr_private.bot_deliveries (
+ message_id bigint primary key references pingr_private.messages(id) on delete cascade,
+ bot_id bigint not null references pingr_private.profiles(id) on delete cascade,
+ state text not null check(state in (&#x27;processing&#x27;,&#x27;done&#x27;,&#x27;failed&#x27;)),
+ attempts integer not null default 1,
+ updated_at timestamptz not null default now(),
+ created_at timestamptz not null default now()
+);
+alter table pingr_private.bot_connections enable row level security;
+alter table pingr_private.bot_deliveries enable row level security;
+revoke all on pingr_private.bot_connections,pingr_private.bot_deliveries from public,anon,authenticated;
+
+create or replace function public.pingr_bot_create(p_username text,p_name text,p_url text,p_api text) returns jsonb
+language plpgsql security definer set search_path=&#x27;&#x27; as $$
+declare v_actor bigint:=pingr_private.actor(); v_id bigint;
+begin
+ if p_username !~ &#x27;^[a-z][a-z0-9_]{2,23}$&#x27; or right(p_username,3)&lt;&gt;&#x27;bot&#x27; then raise exception &#x27;Имя бота: 3–24 символа a–z, 0–9, _, в конце bot&#x27;; end if;
+ if p_url !~ &#x27;^https://[a-zA-Z0-9.-]+(:443)?(/[^?#[:space:]]*)?$&#x27; or char_length(p_url)&gt;2048 then raise exception &#x27;Укажите HTTPS URL без ключа и параметров&#x27;; end if;
+ if p_api is null or (char_length(p_api) not between 16 and 4096 or p_api !~ &#x27;^[!-~]+$&#x27;) then raise exception &#x27;API-ключ: 16–4096 печатных ASCII-символов&#x27;; end if;
+ -- Serialize the quota across concurrent creations by the same owner.
+ perform id from pingr_private.profiles where id=v_actor for update;
+ if (select count(*) from pingr_private.bot_connections where owner_id=v_actor)&gt;=20 then raise exception &#x27;Лимит: 20 ботов&#x27;; end if;
+ insert into pingr_private.profiles(username,display_name,avatar_path,is_bot) values(p_username,btrim(p_name),&#x27;preset/0&#x27;,true) returning id into v_id;
+ insert into pingr_private.bot_connections(bot_id,owner_id,endpoint,api_key) values(v_id,v_actor,p_url,p_api);
+ return jsonb_build_object(&#x27;id&#x27;,v_id,&#x27;username&#x27;,p_username,&#x27;display_name&#x27;,btrim(p_name),&#x27;is_bot&#x27;,true);
+end $$;
+create or replace function public.pingr_my_bots() returns jsonb
+language sql stable security definer set search_path=&#x27;&#x27; as $$
+ select coalesce(jsonb_agg(jsonb_build_object(&#x27;id&#x27;,p.id,&#x27;username&#x27;,p.username,&#x27;display_name&#x27;,p.display_name,&#x27;is_bot&#x27;,true,&#x27;endpoint&#x27;,b.endpoint,&#x27;enabled&#x27;,b.enabled) order by p.id),&#x27;[]&#x27;::jsonb)
+ from pingr_private.bot_connections b join pingr_private.profiles p on p.id=b.bot_id where b.owner_id=pingr_private.actor();
+$$;
+create or replace function public.pingr_bot_update(p_bot bigint,p_url text,p_api text default null,p_enabled boolean default true) returns void
+language plpgsql security definer set search_path=&#x27;&#x27; as $$
+begin
+ if p_url !~ &#x27;^https://[a-zA-Z0-9.-]+(:443)?(/[^?#[:space:]]*)?$&#x27; or char_length(p_url)&gt;2048 then raise exception &#x27;Укажите HTTPS URL без ключа и параметров&#x27;; end if;
+ if p_api is not null and (char_length(p_api) not between 16 and 4096 or p_api !~ &#x27;^[!-~]+$&#x27;) then raise exception &#x27;API-ключ: 16–4096 печатных ASCII-символов&#x27;; end if;
+ update pingr_private.bot_connections set endpoint=p_url,api_key=coalesce(p_api,api_key),enabled=p_enabled where bot_id=p_bot and owner_id=pingr_private.actor();
+ if not found then raise exception &#x27;Бот недоступен&#x27; using errcode=&#x27;42501&#x27;; end if;
+end $$;
+
+-- Service-only helpers deliberately do NOT use the pingr_ prefix: older
+-- migrations grant pingr_* to authenticated. Their re-run cannot expose keys.
+create or replace function public.relay_claim(p_message bigint,p_auth uuid) returns jsonb
+language plpgsql security definer set search_path=&#x27;&#x27; as $$
+declare m pingr_private.messages; b pingr_private.bot_connections; u pingr_private.profiles; d pingr_private.bot_deliveries; c pingr_private.chats;
+begin
+ select * into m from pingr_private.messages where id=p_message for update;
+ if not found or m.deleted=1 then raise exception &#x27;Сообщение недоступно&#x27; using errcode=&#x27;42501&#x27;; end if;
+ select * into u from pingr_private.profiles where id=m.sender_id and auth_id=p_auth and not is_bot;
+ if not found or not pingr_private.visible(m.id,u.id) then raise exception &#x27;Сообщение недоступно&#x27; using errcode=&#x27;42501&#x27;; end if;
+ select ch.* into c from pingr_private.chats ch where ch.id=m.chat_id and u.id in (ch.a,ch.b);
+ if not found then raise exception &#x27;Диалог недоступен&#x27; using errcode=&#x27;42501&#x27;; end if;
+ select * into b from pingr_private.bot_connections where bot_id=case when c.a=u.id then c.b else c.a end;
+ if not found or not b.enabled then raise exception &#x27;Бот выключен или недоступен&#x27;; end if;
+ select * into d from pingr_private.bot_deliveries where message_id=m.id;
+ if found then
+   if d.state=&#x27;done&#x27; then return jsonb_build_object(&#x27;status&#x27;,&#x27;done&#x27;); end if;
+   if d.updated_at&gt;now()-interval &#x27;35 seconds&#x27; and d.state=&#x27;processing&#x27; then return jsonb_build_object(&#x27;status&#x27;,&#x27;busy&#x27;); end if;
+   if d.attempts&gt;=5 or d.updated_at&gt;now()-interval &#x27;5 seconds&#x27; then raise exception &#x27;Повторите запрос позже&#x27;; end if;
+ end if;
+ perform id from pingr_private.profiles where id=u.id for update;
+ if (select count(*) from pingr_private.bot_deliveries x join pingr_private.messages y on y.id=x.message_id where y.sender_id=u.id and x.created_at&gt;now()-interval &#x27;1 minute&#x27;)&gt;=20 and d.message_id is null then raise exception &#x27;Лимит запросов боту. Подождите минуту&#x27;; end if;
+ insert into pingr_private.bot_deliveries(message_id,bot_id,state) values(m.id,b.bot_id,&#x27;processing&#x27;)
+ on conflict(message_id) do update set state=&#x27;processing&#x27;,attempts=pingr_private.bot_deliveries.attempts+1,updated_at=now();
+ return jsonb_build_object(&#x27;status&#x27;,&#x27;deliver&#x27;,&#x27;url&#x27;,b.endpoint,&#x27;api_key&#x27;,b.api_key,&#x27;message_id&#x27;,m.id,&#x27;chat_id&#x27;,m.chat_id,&#x27;bot_id&#x27;,b.bot_id,&#x27;user_id&#x27;,u.id,&#x27;username&#x27;,u.username,&#x27;text&#x27;,m.text);
+end $$;
+create or replace function public.relay_finish(p_message bigint,p_text text) returns void
+language plpgsql security definer set search_path=&#x27;&#x27; as $$
+declare m pingr_private.messages; d pingr_private.bot_deliveries; v_nonce uuid;
+begin
+ select * into m from pingr_private.messages where id=p_message for update;
+ select * into d from pingr_private.bot_deliveries where message_id=p_message;
+ if not found then raise exception &#x27;Запрос не найден&#x27;; end if;
+ if d.state=&#x27;done&#x27; then return; end if;
+ if p_text is null or btrim(p_text)=&#x27;&#x27; or char_length(p_text)&gt;20000 then raise exception &#x27;Некорректный ответ бота&#x27;; end if;
+ if m.deleted=0 and exists(select 1 from pingr_private.bot_connections where bot_id=d.bot_id and enabled) then
+ v_nonce:=md5(&#x27;pingr-bot-reply:&#x27;||p_message::text)::uuid;
+ insert into pingr_private.messages(chat_id,sender_id,text,nonce,reply_id) values(m.chat_id,d.bot_id,p_text,v_nonce,m.id) on conflict(sender_id,nonce) do nothing;
+ end if;
+ update pingr_private.bot_deliveries set state=&#x27;done&#x27;,updated_at=now() where message_id=p_message;
+end $$;
+create or replace function public.relay_fail(p_message bigint) returns void
+language sql security definer set search_path=&#x27;&#x27; as $$
+ update pingr_private.bot_deliveries set state=&#x27;failed&#x27;,updated_at=now() where message_id=p_message and state=&#x27;processing&#x27;;
+$$;
+revoke all on function public.relay_claim(bigint,uuid),public.relay_finish(bigint,text),public.relay_fail(bigint) from public,anon,authenticated;
+grant execute on function public.relay_claim(bigint,uuid),public.relay_finish(bigint,text),public.relay_fail(bigint) to service_role;
+revoke all on function public.pingr_bot_create(text,text,text,text),public.pingr_my_bots(),public.pingr_bot_update(bigint,text,text,boolean) from public,anon,authenticated;
+grant execute on function public.pingr_bot_create(text,text,text,text),public.pingr_my_bots(),public.pingr_bot_update(bigint,text,text,boolean) to authenticated;
+create or replace function public.pingr_people(p_query text default &#x27;&#x27;) returns jsonb
+language plpgsql stable security definer set search_path = &#x27;&#x27; as $$
+declare v_actor bigint := pingr_private.actor(); v_query text := lower(btrim(p_query,&#x27; @&#x27;));
+begin
+  return coalesce((select jsonb_agg(to_jsonb(t)) from (
+    select p.id,p.username,p.display_name,p.avatar_path,p.is_bot,&#x27;&#x27;::text email
+    from pingr_private.profiles p
+    where (v_query=&#x27;&#x27; and (p.id=v_actor or exists(select 1 from pingr_private.chats c
+        where v_actor in (c.a,c.b) and p.id in (c.a,c.b))))
+      or (char_length(v_query)&gt;=3 and left(p.username,char_length(v_query))=v_query)
+    order by p.username limit case when v_query=&#x27;&#x27; then 2147483647 else 50 end
+  ) t),&#x27;[]&#x27;::jsonb);
+end $$;
+
+create or replace function public.pingr_chats(p_query text default &#x27;&#x27;) returns jsonb
+language plpgsql stable security definer set search_path = &#x27;&#x27; as $$
+declare v_actor bigint := pingr_private.actor();
+begin
+  return coalesce((select jsonb_agg(to_jsonb(t) - &#x27;last_id&#x27; order by is_self desc,last_id desc nulls last,id desc)
+    from (
+      select c.id,(c.a=c.b)::integer is_self,
+        case when c.a=c.b then &#x27;Избранное&#x27; else p.display_name end title,
+        p.id peer_id,p.is_bot,
+        (select count(*) from pingr_private.messages m where m.chat_id=c.id and pingr_private.visible(m.id,v_actor)
+          and m.sender_id&lt;&gt;v_actor and m.is_read=0) unread,
+        coalesce((select coalesce(nullif(m.text,&#x27;&#x27;),&#x27;Вложение&#x27;) from pingr_private.messages m
+          where m.chat_id=c.id and pingr_private.visible(m.id,v_actor) order by m.id desc limit 1),&#x27;&#x27;) preview,
+        (select max(m.id) from pingr_private.messages m where m.chat_id=c.id and pingr_private.visible(m.id,v_actor)) last_id
+      from pingr_private.chats c join pingr_private.profiles p
+        on p.id=case when c.a=v_actor then c.b else c.a end
+      where v_actor in (c.a,c.b) and (btrim(p_query)=&#x27;&#x27; or
+        strpos(lower(case when c.a=c.b then &#x27;Избранное&#x27; else p.display_name end),lower(btrim(p_query)))&gt;0 or
+        exists(select 1 from pingr_private.messages m where m.chat_id=c.id and pingr_private.visible(m.id,v_actor)
+          and strpos(lower(m.text),lower(btrim(p_query)))&gt;0))
+    ) t),&#x27;[]&#x27;::jsonb);
+end $$;
+notify pgrst,&#x27;reload schema&#x27;;
+commit;
+</pre></details>
+<h2>2. Создай бота в PingrFather</h2><ol><li>Открой <strong>PingrFather</strong> в списке сообщений. Напиши <code>/newbot</code> или нажми «Создать бота».</li><li>Укажи название, уникальный @username с окончанием <code>bot</code>, например <code>urban_helperbot</code>.</li><li>В URL вставь адрес вида <code>https://bot.example.com/api/pingrbot</code>. Схема должна быть <code>https</code>; <code>h1ttps</code> — опечатка.</li><li>API-ключ генерируется автоматически. Скопируй его <strong>до сохранения</strong> и укажи тот же ключ в окружении Python. Можно вставить свой ключ: 16–4096 печатных ASCII-символов.</li><li>Сохрани. Через <code>/mybots</code> можно открыть диалог, сменить URL, заменить ключ или выключить бота. Пустое поле нового ключа сохраняет прежний.</li></ol>
+<div class="note">API-ключ бота — отдельный секрет между Pingr и твоим Python-сервером. Это не publishable key Supabase и не пароль пользователя. В переписку и публичный GitHub его вставлять не нужно.</div>
+<h2>3. Запусти пример на Python</h2><p>Готовый сервер без сторонних библиотек: <a href="https://github.com/urbanowner1/Pingr/blob/main/examples/python-bot/bot.py">examples/python-bot/bot.py</a>. Нужен Python 3.10 или новее.</p><h3>Windows · PowerShell</h3>
+<pre id="powershell">$env:PINGR_BOT_API_KEY = 'ВСТАВЬ_СКОПИРОВАННЫЙ_КЛЮЧ'
+$env:PORT = '8000'
+python examples/python-bot/bot.py</pre><button data-copy="powershell">Скопировать</button><h3>Linux / macOS</h3>
+<pre id="bash">export PINGR_BOT_API_KEY='ВСТАВЬ_СКОПИРОВАННЫЙ_КЛЮЧ'
+export PORT=8000
+python3 examples/python-bot/bot.py</pre><button data-copy="bash">Скопировать</button>
+<p>Для подключения к Pingr опубликуй приложение на Python-хостинге или за HTTPS reverse proxy. Пример слушает HTTP на PORT; TLS обеспечивает хостинг. URL должен быть доступен из Supabase, а не только с твоего ПК. GitHub Pages и localhost для этого не подходят.</p>
+<p>В примере функция <code>respond(update)</code> отвечает на <code>/start</code>, возвращает стикер по <code>/sticker</code> и повторяет обычный текст. Замени её своей логикой. Входящий текст нельзя выполнять как Python или shell-команду.</p>
+<h2>4. Формат HTTP API</h2><p>Pingr отправляет <strong>POST</strong> на заданный URL с заголовками:</p><pre>Content-Type: application/json
+Authorization: Bearer ВАШ_API_КЛЮЧ
+X-Pingr-Update-Id: 123</pre>
+<pre>{
+  "version": 1,
+  "update_id": "123",
+  "chat": {"id": 12},
+  "user": {"id": 7, "username": "urban"},
+  "message": {"id": 123, "text": "/start", "sticker": null}
+}</pre>
+<p>Ответ — HTTP 200 и JSON. Текст до 20 000 символов:</p><pre>{"text": "Привет! Я бот на Python."}</pre><p>Либо один стартовый стикер:</p><pre>{"sticker": "cats_hello"}</pre>
+<div class="scroll"><table><thead><tr><th>ID стикера</th><th>Значение</th></tr></thead><tbody><tr><td>cats_hello</td><td>Привет</td></tr><tr><td>cats_love</td><td>Люблю</td></tr><tr><td>cats_laugh</td><td>Ха-ха</td></tr><tr><td>cats_yes</td><td>Отлично</td></tr><tr><td>cats_cry</td><td>Грустно</td></tr><tr><td>cats_sleep</td><td>Спокойной ночи</td></tr></tbody></table></div>
+<p>При входящем стикере <code>message.text</code> пуст, а <code>message.sticker</code> содержит ID. Вложения и их приватные URL боту не передаются. Полученный текст отображается обычным сообщением, а не HTML.</p>
+<h2>5. Повторы и ограничения</h2><ul><li>Один update_id соответствует одному сообщению. Повторный запрос может прийти после сбоя сети. Обрабатывай update_id идемпотентно; пример хранит до 1000 ответов в памяти, для постоянного хранения используй свою БД.</li><li>Сервер Pingr записывает ответ только один раз. В текущем протоколе бот возвращает один текст или стикер на запрос; самостоятельная рассылка от бота не предусмотрена.</li><li>Ответь за 15 секунд. Максимум HTTP-ответа — 64 КиБ. Лимит пользователя — 20 новых запросов в минуту; до 5 попыток обработки одного сообщения.</li><li>При ошибке сообщение пользователя уже сохранено. Нажми «Повторить» в чате: повторится запрос к боту, а не отправка сообщения пользователем.</li><li>Не храни реальные ключи в bot.py или git. При утечке замени ключ в PingrFather и в окружении Python.</li></ul>
+<h2>Если бот молчит</h2><div class="card"><ol><li>Есть сообщение о миграции? Выполни 004 и разверни Edge Function.</li><li>Проверь, что домен точно внесён в PINGR_BOT_ALLOWED_HOSTS и DNS ведёт на публичный сервер.</li><li>Проверь совпадение API-ключей и путь /api/pingrbot. Пример проверяет путь строго.</li><li>Убедись, что URL возвращает JSON напрямую, без редиректа, и успевает ответить за 15 секунд.</li><li>Открой /mybots: бот должен быть включён. После исправления подожди 5 секунд и нажми «Повторить» в чате.</li></ol></div>
+<footer>Pingr · Основной автор urbanowner1 · <a href="https://github.com/urbanowner1/Pingr">Исходники и пример Python</a><br>Код — MIT. Справка Supabase: <a href="https://supabase.com/docs/guides/functions/deploy">развёртывание функций</a> · <a href="https://supabase.com/docs/guides/functions/secrets">секреты окружения</a>.</footer></main>
+<script>document.querySelectorAll('[data-copy]').forEach(button=>button.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(document.getElementById(button.dataset.copy).textContent);const old=button.textContent;button.textContent='Скопировано';setTimeout(()=>button.textContent=old,1800);}catch{button.textContent='Выдели текст и скопируй вручную';}}));</script></body></html>

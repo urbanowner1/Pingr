@@ -9,6 +9,8 @@ import 'dialog.dart';
 import 'settings.dart';
 import 'shared.dart';
 import 'people_search.dart';
+import 'bots.dart';
+import '../data/stickers.dart';
 
 Future<void> accounts(BuildContext context) async {
   final s = Scope.of(context);
@@ -340,6 +342,7 @@ class _HomeState extends State<HomeScreen> {
                     online:
                         a.showPresence &&
                         !chat.isSelf &&
+                        !chat.isBot &&
                         session.online(chat.peerId),
                   ),
                   const SizedBox(width: 13),
@@ -361,6 +364,8 @@ class _HomeState extends State<HomeScreen> {
                               ),
                             ),
                           ),
+                          if (chat.isBot || users[chat.peerId]?.isBot == true)
+                            const BotBadge(),
                           if (chat.isSelf)
                             Icon(
                               CupertinoIcons.pin,
@@ -405,7 +410,7 @@ class _HomeState extends State<HomeScreen> {
                               ? (chat.isSelf
                                     ? 'Заметки, код и файлы'
                                     : 'Начните переписку')
-                              : chat.preview,
+                              : stickerLabel(chat.preview),
                           maxLines: a.previewLines,
                           overflow: TextOverflow.ellipsis,
                           size: 12,
@@ -446,6 +451,14 @@ class _HomeState extends State<HomeScreen> {
                   ),
                 ),
                 const Spacer(),
+                action(
+                  'PingrFather · БОТ',
+                  CupertinoIcons.command,
+                  () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const BotFatherScreen()),
+                  ),
+                ),
                 action('Настройки', CupertinoIcons.settings, settings),
               ],
             ),
@@ -536,6 +549,18 @@ class _HomeState extends State<HomeScreen> {
               ),
             ),
           ),
+          if (filter == 'all' &&
+              (query.isEmpty || 'pingrfather'.contains(query.toLowerCase())))
+            ListTile(
+              dense: true,
+              leading: const Icon(CupertinoIcons.command),
+              title: const Row(children: [Text('PingrFather'), BotBadge()]),
+              subtitle: const Text('Создать и подключить бота'),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const BotFatherScreen()),
+              ),
+            ),
           Expanded(
             child: loading
                 ? const Center(child: CircularProgressIndicator())

@@ -1,0 +1,3 @@
+[functions.pingr-bot]
+verify_jwt = false
+# JWT is checked explicitly against /auth/v1/user inside the function.

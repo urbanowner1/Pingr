@@ -55,7 +55,7 @@ class _PeopleSearchState extends State<PeopleSearch> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: pingrBar(context, title: const Text('Найти человека')),
+    appBar: pingrBar(context, title: const Text('Люди и боты')),
     body: bounded(
       Column(
         children: [
@@ -95,7 +95,12 @@ class _PeopleSearchState extends State<PeopleSearch> {
                       for (final u in people)
                         ListTile(
                           leading: Avatar(user: u),
-                          title: Text(u.displayName),
+                          title: Row(
+                            children: [
+                              Flexible(child: Text(u.displayName)),
+                              if (u.isBot) const BotBadge(),
+                            ],
+                          ),
                           subtitle: Text('@${u.username}'),
                           onTap: () => Navigator.pop(context, u),
                         ),

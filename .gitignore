@@ -21,3 +21,8 @@ config/*.json
 !config/example.json
 
 __pycache__/
+
+# Bot runtime secrets and local Supabase state.
+.env
+.env.*
+supabase/.temp/

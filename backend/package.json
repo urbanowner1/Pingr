@@ -2,6 +2,6 @@
   "name": "pingr-backend-checks",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node test/security.mjs" },
+  "scripts": { "test": "node test/security.mjs && node test/bot_contract.mjs" },
   "devDependencies": { "@electric-sql/pglite": "0.6.1" }
 }

@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {endpointUrl,publicAddress,replyText,botUpdate} from '../../supabase/functions/pingr-bot/contract.mjs';
+assert.equal(endpointUrl('https://bot.example.com/api/pingrbot','bot.example.com').pathname,'/api/pingrbot');
+for(const url of ['http://bot.example.com','https://bot.example.com.evil.com','https://127.0.0.1','https://user:pass@bot.example.com','https://bot.example.com/?key=secret']) assert.throws(()=>endpointUrl(url,'bot.example.com'));
+for(const ip of ['127.0.0.1','10.1.2.3','169.254.169.254','172.16.0.1','192.168.1.1','100.64.1.2','::1','::ffff:127.0.0.1','fc00::1','2001:db8::1']) assert.equal(publicAddress(ip),false,ip);
+assert.equal(publicAddress('8.8.8.8'),true);
+assert.equal(replyText({text:'Привет'}),'Привет');
+assert.equal(replyText({sticker:'cats_hello'}),'[pingr-sticker:v1:cats_hello]');
+assert.throws(()=>replyText({text:'x'.repeat(20001)}));
+assert.throws(()=>replyText({sticker:'unknown'}));
+const update=botUpdate({message_id:4,chat_id:5,user_id:6,username:'alice',text:'Hi',api_key:'must-not-leak'});
+assert.equal(update.update_id,'4');assert.ok(!JSON.stringify(update).includes('must-not-leak'));
+console.log('PASS: bot endpoint allowlist, private network rejection, reply bounds and secret-free updates.');

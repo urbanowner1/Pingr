@@ -27,6 +27,34 @@ class PingrMark extends StatelessWidget {
   );
 }
 
+class BotBadge extends StatelessWidget {
+  const BotBadge({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    return Semantics(
+      label: 'Бот, автоматический аккаунт',
+      child: Container(
+        margin: const EdgeInsets.only(left: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(
+          border: Border.all(color: c.primary.withValues(alpha: .6)),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Text(
+          'БОТ',
+          style: TextStyle(
+            fontSize: 9,
+            fontWeight: FontWeight.w700,
+            color: c.primary,
+            letterSpacing: .5,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class Avatar extends StatelessWidget {
   final User? user;
   final String? label;
@@ -89,7 +117,7 @@ class Avatar extends StatelessWidget {
                     ),
                   ),
           ),
-          if (online)
+          if (online && user?.isBot != true)
             Positioned(
               bottom: -1,
               right: -1,
