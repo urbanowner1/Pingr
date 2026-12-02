@@ -8,7 +8,8 @@ import 'auth.dart';
 import 'dialog.dart';
 import 'settings.dart';
 import 'shared.dart';
-import 'people_search.dart';
+import 'search.dart';
+import '../data/search_target.dart';
 import 'bots.dart';
 import '../data/stickers.dart';
 
@@ -76,8 +77,8 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeState extends State<HomeScreen> {
   ValueNotifier<int?>? requestNotifier;
-  Timer? polling, searchDebounce;
-  final searchInput = TextEditingController(), searchFocus = FocusNode();
+  Timer? polling;
+  bool searching = false, fatherSelected = false;
   String filter = 'all';
   List<Chat> get visibleChats => chats
       .where(
@@ -96,7 +97,6 @@ class _HomeState extends State<HomeScreen> {
   );
   bool pollingBusy = false;
   Chat? selected;
-  String query = '';
   int generation = 0;
   List<Chat> chats = [];
   Map<int, User> users = {};
@@ -108,9 +108,6 @@ class _HomeState extends State<HomeScreen> {
     super.didChangeDependencies();
     if (!initialized) {
       initialized = true;
-      searchFocus.addListener(() {
-        if (mounted) setState(() {});
-      });
       requestNotifier = Scope.of(context).requestedChat;
       requestNotifier!.addListener(_requested);
       refresh();
@@ -136,9 +133,6 @@ class _HomeState extends State<HomeScreen> {
   void dispose() {
     requestNotifier?.removeListener(_requested);
     polling?.cancel();
-    searchDebounce?.cancel();
-    searchInput.dispose();
-    searchFocus.dispose();
     super.dispose();
   }
 
@@ -150,8 +144,7 @@ class _HomeState extends State<HomeScreen> {
     final s = Scope.of(context), token = ++generation;
     try {
       final id = s.active!.id;
-      final rows = await s.store.chats(id, query),
-          people = await s.store.users();
+      final rows = await s.store.chats(id, ''), people = await s.store.users();
       if (mounted && token == generation)
         setState(() {
           chats = rows;
@@ -178,7 +171,10 @@ class _HomeState extends State<HomeScreen> {
 
   Future<void> open(Chat chat) async {
     if (MediaQuery.sizeOf(context).width >= 860) {
-      setState(() => selected = chat);
+      setState(() {
+        selected = chat;
+        fatherSelected = false;
+      });
       return;
     }
     await Navigator.push(
@@ -190,76 +186,79 @@ class _HomeState extends State<HomeScreen> {
     if (mounted) await refresh();
   }
 
-  Future<void> compose() async {
-    final s = Scope.of(context), user = s.active!;
-    if (s.store.isCloud) {
-      final chosen = await Navigator.push<User>(
-        context,
-        MaterialPageRoute(builder: (_) => const PeopleSearch()),
-      );
-      if (chosen == null || !mounted) return;
-      try {
-        users[chosen.id] = chosen;
-        final id = await s.store.direct(user.id, chosen.id);
-        await refresh();
-        final chat =
-            chats.where((c) => c.id == id).firstOrNull ??
-            (await s.store.chats(user.id, '')).firstWhere((c) => c.id == id);
-        if (mounted) await open(chat);
-      } catch (e) {
-        if (mounted) report(context, e);
-      }
-      return;
-    }
-    final others = users.values.where((u) => u.id != user.id).toList();
-    final chosen = await showModalBottomSheet<int>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-              child: Text(
-                'Новый диалог',
-                style: Theme.of(ctx).textTheme.titleLarge,
-              ),
-            ),
-            for (final u in others)
-              ListTile(
-                leading: Avatar(user: u),
-                title: Text(u.displayName),
-                subtitle: Text('@${u.username}'),
-                onTap: () => Navigator.pop(ctx, u.id),
-              ),
-            ListTile(
-              leading: const Icon(CupertinoIcons.person_add),
-              title: const Text('Добавить профиль на устройство'),
-              onTap: () => Navigator.pop(ctx, -1),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (chosen == null || !mounted) return;
-    if (chosen == -1) {
+  void startSearch() {
+    setState(() => searching = true);
+  }
+
+  void closeSearch() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => searching = false);
+  }
+
+  Future<void> openUser(User user) async {
+    final s = Scope.of(context), store = s.store, owner = s.active?.id;
+    if (owner == null) return;
+    final chat = await directChat(store, owner, user);
+    if (!mounted || s.active?.id != owner || !identical(s.store, store)) return;
+    users[user.id] = user;
+    await open(chat);
+  }
+
+  Future<void> openFather() async {
+    final s = Scope.of(context);
+    unawaited(s.setOption('fatherStarted', true).catchError((Object _) {}));
+    if (MediaQuery.sizeOf(context).width >= 860) {
+      setState(() {
+        fatherSelected = true;
+        selected = null;
+      });
+    } else {
       await Navigator.push(
         context,
-        MaterialPageRoute(builder: (_) => const AuthScreen(additional: true)),
+        MaterialPageRoute(builder: (_) => BotFatherScreen(onOpenBot: openUser)),
       );
-      return;
+      if (mounted) setState(() {});
     }
-    try {
-      final id = await s.store.direct(user.id, chosen);
-      final chat = (await s.store.chats(
-        user.id,
-        '',
-      )).firstWhere((c) => c.id == id);
-      if (mounted) await open(chat);
-    } catch (e) {
-      if (mounted) report(context, e);
+  }
+
+  Future<void> chooseSearch(SearchTarget target) async {
+    switch (target.kind) {
+      case SearchKind.father:
+        await openFather();
+      case SearchKind.user:
+        await openUser(target.user!);
+      case SearchKind.chat:
+        if (target.user != null) users[target.user!.id] = target.user!;
+        await open(target.chat!);
     }
+  }
+
+  Future<void> compose() async {
+    startSearch();
+  }
+
+  Widget fatherTile() {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: fatherSelected ? scheme.primaryContainer : Colors.transparent,
+      borderRadius: BorderRadius.circular(20),
+      child: ListTile(
+        key: const ValueKey('father-chat-tile'),
+        leading: const CircleAvatar(child: Icon(CupertinoIcons.command)),
+        title: const Row(
+          children: [
+            Flexible(child: Text('PingrFather')),
+            BotBadge(),
+          ],
+        ),
+        subtitle: const Text(
+          'Создание и управление ботами',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        onTap: openFather,
+      ),
+    );
   }
 
   Future<void> chooseFolder(Chat chat, Session session) async {
@@ -433,6 +432,19 @@ class _HomeState extends State<HomeScreen> {
   }
 
   Widget chatList(Session session) {
+    if (searching)
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, result) {
+          if (!didPop) closeSearch();
+        },
+        child: SearchPane(onPick: chooseSearch, onClose: closeSearch),
+      );
+    final showFather =
+        session.option('fatherStarted', false) && filter == 'all';
+    final fatherAt = visibleChats.isNotEmpty && visibleChats.first.isSelf
+        ? 1
+        : 0;
     final scheme = Theme.of(context).colorScheme;
     final user = session.active!;
     return ColoredBox(
@@ -483,35 +495,17 @@ class _HomeState extends State<HomeScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 18),
             child: TextField(
               key: const ValueKey('chat-search'),
-              autocorrect: false,
-              enableSuggestions: false,
-              controller: searchInput,
-              focusNode: searchFocus,
-              decoration: InputDecoration(
+              readOnly: true,
+              showCursor: false,
+              onTap: startSearch,
+              decoration: const InputDecoration(
                 prefixIcon: Icon(CupertinoIcons.search, size: 18),
-                hintText: 'Поиск чатов и сообщений',
-                suffixIcon: query.isEmpty
-                    ? null
-                    : action('Очистить поиск', CupertinoIcons.xmark, () {
-                        searchInput.clear();
-                        setState(() => query = '');
-                        ++generation;
-                        refresh();
-                      }),
+                hintText: 'Поиск',
                 contentPadding: EdgeInsets.symmetric(
                   horizontal: 14,
                   vertical: 12,
                 ),
               ),
-              onChanged: (value) {
-                setState(() => query = value);
-                ++generation;
-                searchDebounce?.cancel();
-                searchDebounce = Timer(
-                  const Duration(milliseconds: 250),
-                  refresh,
-                );
-              },
             ),
           ),
           Padding(
@@ -544,17 +538,6 @@ class _HomeState extends State<HomeScreen> {
               ),
             ),
           ),
-          if (searchFocus.hasFocus || query.isNotEmpty)
-            ListTile(
-              dense: true,
-              leading: const Icon(CupertinoIcons.command),
-              title: const Row(children: [Text('PingrFather'), BotBadge()]),
-              subtitle: const Text('Создать и подключить бота'),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const BotFatherScreen()),
-              ),
-            ),
           Expanded(
             child: loading
                 ? const Center(child: CircularProgressIndicator())
@@ -565,15 +548,15 @@ class _HomeState extends State<HomeScreen> {
                       child: const Text('Повторить загрузку'),
                     ),
                   )
-                : visibleChats.isEmpty
+                : visibleChats.isEmpty && !showFather
                 ? EmptyState(
                     icon: filter == 'unread'
                         ? CupertinoIcons.check_mark_circled
                         : CupertinoIcons.search,
-                    title: filter == 'unread' && query.isEmpty
+                    title: filter == 'unread'
                         ? 'Всё прочитано'
                         : 'Ничего не найдено',
-                    detail: filter == 'unread' && query.isEmpty
+                    detail: filter == 'unread'
                         ? 'Новые сообщения появятся здесь.'
                         : 'Попробуйте другое название или слово из переписки.',
                   )
@@ -584,9 +567,13 @@ class _HomeState extends State<HomeScreen> {
                       child: ListView.builder(
                         physics: const AlwaysScrollableScrollPhysics(),
                         padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-                        itemCount: visibleChats.length,
-                        itemBuilder: (_, i) =>
-                            chatTile(visibleChats[i], session),
+                        itemCount: visibleChats.length + (showFather ? 1 : 0),
+                        itemBuilder: (_, i) {
+                          if (showFather && i == fatherAt) return fatherTile();
+                          final index =
+                              i - (showFather && i > fatherAt ? 1 : 0);
+                          return chatTile(visibleChats[index], session);
+                        },
                       ),
                     ),
                   ),
@@ -669,12 +656,19 @@ class _HomeState extends State<HomeScreen> {
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.keyF, control: true): () =>
-            searchFocus.requestFocus(),
+            startSearch(),
         const SingleActivator(LogicalKeyboardKey.keyN, control: true): compose,
         const SingleActivator(LogicalKeyboardKey.comma, control: true):
             settings,
-        const SingleActivator(LogicalKeyboardKey.escape): () =>
-            setState(() => selected = null),
+        const SingleActivator(LogicalKeyboardKey.escape): () {
+          if (searching)
+            closeSearch();
+          else
+            setState(() {
+              selected = null;
+              fatherSelected = false;
+            });
+        },
       },
       child: Scaffold(
         body: SafeArea(
@@ -697,7 +691,15 @@ class _HomeState extends State<HomeScreen> {
                       ),
                       VerticalDivider(width: 1, color: scheme.outlineVariant),
                       Expanded(
-                        child: selected == null
+                        child: fatherSelected
+                            ? BotFatherScreen(
+                                key: ValueKey('father-${session.active?.id}'),
+                                embedded: true,
+                                onClose: () =>
+                                    setState(() => fatherSelected = false),
+                                onOpenBot: openUser,
+                              )
+                            : selected == null
                             ? EmptyState(
                                 icon: CupertinoIcons.chat_bubble_2,
                                 title: 'Выберите диалог',

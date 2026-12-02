@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../data/cloud_store.dart';
 import '../data/session.dart';
 import '../data/models.dart';
+import '../data/search_target.dart';
 import 'dialog.dart';
 import 'shared.dart';
 
@@ -24,17 +26,184 @@ String botApiUrl(String projectUrl) =>
     '${projectUrl.replaceFirst(RegExp(r'/$'), '')}/functions/v1/pingr-bot-api';
 
 class BotFatherScreen extends StatefulWidget {
-  const BotFatherScreen({super.key});
+  final bool embedded;
+  final VoidCallback? onClose;
+  final Future<void> Function(User)? onOpenBot;
+  const BotFatherScreen({
+    super.key,
+    this.embedded = false,
+    this.onClose,
+    this.onOpenBot,
+  });
   @override
   State<BotFatherScreen> createState() => _BotFatherState();
 }
 
 class _BotFatherState extends State<BotFatherScreen> {
   final input = TextEditingController();
+  final scroll = ScrollController();
+  final history = <Map<String, dynamic>>[];
+  bool initialized = false;
+  int? owner;
+  Session? session;
+  static const actions = [
+    {'action': 'new', 'label': 'Создать бота'},
+    {'action': 'list', 'label': 'Мои боты'},
+    {'action': 'help', 'label': 'Помощь'},
+  ];
+  Map<String, dynamic> safeBot(Map<String, dynamic> b) => {
+    'id': b['id'],
+    'username': b['username'] ?? '',
+    'display_name': b['display_name'] ?? '',
+    'enabled': b['enabled'] == true,
+  };
+  Map<String, dynamic> button(
+    String action,
+    String label, [
+    Map<String, dynamic>? bot,
+  ]) => {
+    'action': action,
+    'label': label,
+    if (bot != null) 'bot': safeBot(bot),
+  };
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (initialized) return;
+    initialized = true;
+    session = Scope.of(context);
+    owner = session!.active?.id;
+    final saved = session!.option<List>('fatherHistory', const []);
+    for (final raw in saved.take(100)) {
+      if (raw is Map && raw['text'] is String && raw['mine'] is bool) {
+        final buttons = <Map<String, dynamic>>[];
+        for (final action
+            in raw['buttons'] is List ? raw['buttons'] as List : const []) {
+          if (action is Map &&
+              action['action'] is String &&
+              action['label'] is String) {
+            final bot = action['bot'] is Map
+                ? Map<String, dynamic>.from(action['bot'] as Map)
+                : null;
+            buttons.add(
+              button(
+                action['action'] as String,
+                action['label'] as String,
+                bot,
+              ),
+            );
+          }
+        }
+        history.add({
+          'mine': raw['mine'],
+          'text': raw['text'],
+          'at': raw['at'] is int ? raw['at'] : 0,
+          'buttons': buttons,
+        });
+      }
+    }
+    if (history.isEmpty)
+      history.add({
+        'mine': false,
+        'text': status,
+        'at': DateTime.now().millisecondsSinceEpoch,
+        'buttons': actions,
+      });
+    unawaited(
+      session!.setOption('fatherStarted', true).catchError((Object _) {}),
+    );
+    persist();
+    bottom();
+  }
+
+  void persist() {
+    final s = session;
+    if (s == null || s.active?.id != owner) return;
+    unawaited(
+      s.setOption('fatherHistory', history.toList()).catchError((Object _) {}),
+    );
+  }
+
+  void bottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && scroll.hasClients)
+        scroll.jumpTo(scroll.position.maxScrollExtent);
+    });
+  }
+
+  void say(
+    String text, {
+    bool mine = false,
+    List<Map<String, dynamic>> buttons = const [],
+  }) {
+    if (!mounted || session?.active?.id != owner) return;
+    // Issued credentials are shown only in their copy dialog, never in history.
+    final safe = text.replaceAll(
+      RegExp(r'\b[a-f0-9]{64}\b', caseSensitive: false),
+      '[токен скрыт]',
+    );
+    setState(() {
+      history.add({
+        'mine': mine,
+        'text': safe,
+        'at': DateTime.now().millisecondsSinceEpoch,
+        'buttons': buttons,
+      });
+      if (history.length > 100) history.removeRange(0, history.length - 100);
+    });
+    persist();
+    bottom();
+  }
+
+  List<Map<String, dynamic>> botButtons(Map<String, dynamic> bot) => [
+    button('open', 'Открыть чат', bot),
+    button('manage', 'Управление', bot),
+  ];
+  Future<void> inline(Map<String, dynamic> action) async {
+    if (busy) return;
+    final bot = action['bot'] is Map
+        ? Map<String, dynamic>.from(action['bot'] as Map)
+        : null;
+    switch (action['action']) {
+      case 'new':
+        command('/newbot');
+      case 'list':
+        command('/mybots');
+      case 'help':
+        command('/help');
+      case 'docs':
+        await documentation();
+      case 'open':
+        if (bot != null) await open(bot);
+      case 'manage':
+        if (bot != null)
+          say(
+            'Управление @${bot['username']}',
+            buttons: [
+              button('open', 'Открыть чат', bot),
+              button('url', 'URL API'),
+              button('token', 'Новый токен', bot),
+              button(
+                'toggle',
+                bot['enabled'] == true ? 'Выключить' : 'Включить',
+                bot,
+              ),
+            ],
+          );
+      case 'url':
+        await issued(null);
+      case 'token':
+        if (bot != null) await rotate(bot);
+      case 'toggle':
+        if (bot != null) await toggle(bot);
+    }
+  }
+
   List<Map<String, dynamic>> bots = [];
   bool busy = false;
-  String status =
+  static const welcome =
       'Привет! Я PingrFather. Создам бота и выдам URL Pingr Bot API и токен. Python-бот получает сообщения сам — свой HTTP-сервер и домен не нужны.\n\n/newbot — создать бота\n/mybots — мои боты\n/help — документация';
+  String status = welcome;
   CloudStore? get cloud {
     final store = Scope.of(context).store;
     return store is CloudStore ? store : null;
@@ -43,6 +212,7 @@ class _BotFatherState extends State<BotFatherScreen> {
   @override
   void dispose() {
     input.dispose();
+    scroll.dispose();
     super.dispose();
   }
 
@@ -52,7 +222,7 @@ class _BotFatherState extends State<BotFatherScreen> {
   Future<void> list() async {
     final store = cloud;
     if (store == null) {
-      setState(() => status = 'Создание ботов доступно в облачном профиле.');
+      say('Создание ботов доступно в облачном профиле.', buttons: actions);
       return;
     }
     setState(() => busy = true);
@@ -67,8 +237,23 @@ class _BotFatherState extends State<BotFatherScreen> {
               ? 'Ботов пока нет. Нажми «Создать бота».'
               : 'Твои боты. URL можно скопировать снова, токен показывается только при выдаче. Для старого бота выбери «Перевыпустить токен» — он перейдёт на новый API.';
         });
+      if (mounted) {
+        say(status, buttons: bots.isEmpty ? actions : const []);
+        for (final bot in bots)
+          say(
+            '@${bot['username']} · ${bot['display_name']} · ${bot['enabled'] == true ? 'Включён' : 'Выключен'}',
+            buttons: botButtons(bot),
+          );
+      }
     } catch (e) {
-      if (mounted) setState(() => status = errorText(e));
+      if (mounted)
+        say(
+          errorText(e),
+          buttons: [
+            button('list', 'Повторить'),
+            button('docs', 'Документация'),
+          ],
+        );
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -236,6 +421,11 @@ class _BotFatherState extends State<BotFatherScreen> {
     handle.dispose();
     if (result != null && mounted) {
       await issued(result);
+      if (mounted)
+        say(
+          'Бот @${result['username']} создан. Реквизиты выданы в отдельном окне.',
+          buttons: botButtons({...result, 'enabled': true}),
+        );
       if (mounted) await list();
     }
   }
@@ -290,26 +480,28 @@ class _BotFatherState extends State<BotFatherScreen> {
     final session = Scope.of(context), store = cloud;
     if (store == null || session.active == null) return;
     try {
-      final id = await store.direct(session.active!.id, bot['id'] as int);
-      final chat = (await store.chats(
-        session.active!.id,
-        '',
-      )).firstWhere((c) => c.id == id);
-      if (mounted)
-        await Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => DialogScreen(
-              chat: chat,
-              peer: User.from({
-                ...bot,
-                'email': '',
-                'avatar_path': 'preset/0',
-                'is_bot': true,
-              }),
-            ),
-          ),
-        );
+      final user = User.from({
+        ...bot,
+        'email': '',
+        'avatar_path': 'preset/0',
+        'is_bot': true,
+      });
+      if (widget.onOpenBot != null) {
+        await widget.onOpenBot!(user);
+        return;
+      }
+      final owner = session.active!.id;
+      final chat = await directChat(store, owner, user);
+      if (!mounted ||
+          session.active?.id != owner ||
+          !identical(session.store, store))
+        return;
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => DialogScreen(chat: chat, peer: user),
+        ),
+      );
     } catch (e) {
       if (mounted) report(context, errorText(e));
     }
@@ -327,129 +519,193 @@ class _BotFatherState extends State<BotFatherScreen> {
   }
 
   void command(String value) {
+    if (busy) return;
+    final text = value.trim();
+    if (text.isEmpty) return;
     input.clear();
-    switch (value.trim().toLowerCase()) {
+    say(text, mine: true);
+    switch (text.toLowerCase()) {
       case '/newbot':
         create();
       case '/mybots':
         list();
+      case '/start':
+        say(welcome, buttons: actions);
       case '/help':
-        documentation();
+        say(
+          'Создай бота кнопкой ниже. PingrFather выдаст URL и токен. Python-пример и настройка сервера описаны в документации.',
+          buttons: [
+            button('new', 'Создать бота'),
+            button('list', 'Мои боты'),
+            button('docs', 'Документация'),
+          ],
+        );
       default:
-        setState(
-          () => status =
-              'Команды: /newbot — создать, /mybots — мои боты, /help — документация.',
+        say(
+          'Выбери действие под сообщением или введи /newbot, /mybots, /help.',
+          buttons: actions,
         );
     }
   }
 
+  Widget line(Map<String, dynamic> message, double width) {
+    final mine = message['mine'] == true,
+        scheme = Theme.of(context).colorScheme;
+    final buttons = (message['buttons'] as List).cast<Map<String, dynamic>>();
+    final time = DateTime.fromMillisecondsSinceEpoch(message['at'] as int);
+    final maximum = min(600.0, width * .9);
+    final measure = TextPainter(
+      text: TextSpan(
+        text: message['text'] as String,
+        style: Theme.of(context).textTheme.bodyMedium,
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout(maxWidth: max(1.0, maximum - 28));
+    final bubbleWidth = mine
+        ? (measure.width + 28).clamp(60.0, maximum).toDouble()
+        : maximum;
+    measure.dispose();
+    return Align(
+      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        key: ValueKey('father-message-${message['at']}-${message['mine']}'),
+        constraints: BoxConstraints(maxWidth: bubbleWidth),
+        margin: const EdgeInsets.symmetric(vertical: 6),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: mine ? scheme.primary : scheme.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(18),
+          border: mine
+              ? null
+              : Border.all(color: scheme.outlineVariant, width: .6),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SelectableText(
+              message['text'] as String,
+              style: TextStyle(
+                color: mine ? scheme.onPrimary : scheme.onSurface,
+              ),
+            ),
+            if (buttons.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final action in buttons)
+                    OutlinedButton(
+                      key: ValueKey(
+                        'father-inline-${action['action']}-${(action['bot'] as Map?)?['id'] ?? ''}',
+                      ),
+                      onPressed: busy ? null : () => inline(action),
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        foregroundColor: scheme.primary,
+                        side: BorderSide(
+                          color: scheme.primary.withValues(alpha: .35),
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      child: Text(action['label'] as String),
+                    ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 5),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Text(
+                '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}',
+                style: TextStyle(
+                  fontSize: 10,
+                  color: (mine ? scheme.onPrimary : scheme.onSurfaceVariant)
+                      .withValues(alpha: .75),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: pingrBar(
-      context,
+    key: const ValueKey('father-dialog'),
+    appBar: AppBar(
+      leading: widget.embedded
+          ? IconButton(
+              tooltip: 'Закрыть диалог',
+              onPressed: widget.onClose,
+              icon: const Icon(CupertinoIcons.chevron_left),
+            )
+          : null,
       title: const Row(
         children: [
-          Icon(CupertinoIcons.command),
+          CircleAvatar(
+            radius: 18,
+            child: Icon(CupertinoIcons.command, size: 20),
+          ),
           SizedBox(width: 10),
-          Text('PingrFather'),
+          Flexible(child: Text('PingrFather')),
           BotBadge(),
         ],
       ),
+      actions: [
+        IconButton(
+          tooltip: 'Помощь',
+          onPressed: () => command('/help'),
+          icon: const Icon(CupertinoIcons.question_circle),
+        ),
+      ],
     ),
-    body: bounded(
-      Column(
+    body: SafeArea(
+      child: Column(
         children: [
+          if (busy) const LinearProgressIndicator(minHeight: 2),
           Expanded(
-            child: ListView(
-              padding: const EdgeInsets.all(20),
-              children: [
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(18),
-                    child: Text(status),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    FilledButton.tonal(
-                      onPressed: busy ? null : create,
-                      child: const Text('Создать бота'),
-                    ),
-                    OutlinedButton(
-                      onPressed: busy ? null : list,
-                      child: const Text('Мои боты'),
-                    ),
-                    TextButton(
-                      onPressed: documentation,
-                      child: const Text('Документация'),
-                    ),
-                  ],
-                ),
-                if (busy) const LinearProgressIndicator(),
-                for (final bot in bots)
-                  Card(
-                    margin: const EdgeInsets.only(top: 12),
-                    child: ListTile(
-                      title: Row(
-                        children: [
-                          Flexible(child: Text(bot['display_name'] as String)),
-                          const BotBadge(),
-                        ],
-                      ),
-                      subtitle: Text(
-                        '@${bot['username']} · ${bot['enabled'] == true ? 'Включён' : 'Выключен'}',
-                      ),
-                      onTap: () => open(bot),
-                      trailing: PopupMenuButton<String>(
-                        tooltip: 'Управление ботом',
-                        onSelected: (value) {
-                          switch (value) {
-                            case 'url':
-                              issued(null);
-                            case 'token':
-                              rotate(bot);
-                            case 'toggle':
-                              toggle(bot);
-                          }
-                        },
-                        itemBuilder: (_) => [
-                          const PopupMenuItem(
-                            value: 'url',
-                            child: Text('Скопировать URL API'),
-                          ),
-                          const PopupMenuItem(
-                            value: 'token',
-                            child: Text('Перевыпустить токен'),
-                          ),
-                          PopupMenuItem(
-                            value: 'toggle',
-                            child: Text(
-                              bot['enabled'] == true ? 'Выключить' : 'Включить',
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
+            child: LayoutBuilder(
+              builder: (_, box) => ListView.builder(
+                controller: scroll,
+                padding: const EdgeInsets.all(14),
+                itemCount: history.length,
+                itemBuilder: (_, i) => line(history[i], box.maxWidth),
+              ),
             ),
           ),
+          const Divider(height: 1),
           Padding(
-            padding: const EdgeInsets.all(16),
-            child: TextField(
-              controller: input,
-              decoration: InputDecoration(
-                hintText: '/newbot',
-                suffixIcon: IconButton(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: TextField(
+                    key: const ValueKey('father-input'),
+                    controller: input,
+                    enabled: !busy,
+                    minLines: 1,
+                    maxLines: 4,
+                    textInputAction: TextInputAction.send,
+                    decoration: const InputDecoration(
+                      hintText: 'Сообщение или команда',
+                    ),
+                    onSubmitted: command,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton.filled(
                   tooltip: 'Отправить команду',
-                  onPressed: () => command(input.text),
+                  onPressed: busy ? null : () => command(input.text),
                   icon: const Icon(CupertinoIcons.paperplane),
                 ),
-              ),
-              onSubmitted: command,
+              ],
             ),
           ),
         ],
