@@ -7,7 +7,18 @@ import 'session.dart';
 
 class CallController extends ChangeNotifier {
   final Session session;
-  CallController(this.session);
+  final Future<MediaStream> Function(Map<String, dynamic>) _openMicrophone;
+  final Future<RTCPeerConnection> Function(Map<String, dynamic>) _openPeer;
+  final Duration mediaTimeout;
+  int _attempt = 0;
+  CallController(
+    this.session, {
+    Future<MediaStream> Function(Map<String, dynamic>)? openMicrophone,
+    Future<RTCPeerConnection> Function(Map<String, dynamic>)? openPeer,
+    this.mediaTimeout = const Duration(seconds: 15),
+  }) : _openMicrophone = openMicrophone ?? navigator.mediaDevices.getUserMedia,
+       _openPeer =
+           openPeer ?? ((configuration) => createPeerConnection(configuration));
   RTCPeerConnection? _peer;
   MediaStream? _local;
   int? id, chat, caller, callee;
@@ -60,7 +71,62 @@ class CallController extends ChangeNotifier {
     return (await _peer!.getLocalDescription())!.sdp!;
   }
 
-  Future<void> _prepare() async {
+  void _check(int attempt) {
+    if (_disposed || attempt != _attempt) throw const _CallCancelled();
+  }
+
+  // A timed-out/cancelled native request may still complete later. Dispose its
+  // result instead of attaching it to a new call or keeping the microphone on.
+  Future<T> _resource<T>(
+    Future<T> request,
+    int attempt,
+    Future<void> Function(T) release,
+    String timeoutMessage,
+  ) {
+    var expired = false;
+    return request
+        .then((value) async {
+          if (expired || _disposed || attempt != _attempt) {
+            await release(value);
+            throw const _CallCancelled();
+          }
+          return value;
+        })
+        .timeout(
+          mediaTimeout,
+          onTimeout: () {
+            expired = true;
+            throw FormatException(timeoutMessage);
+          },
+        );
+  }
+
+  static Future<void> _releaseStream(MediaStream stream) async {
+    for (final track in stream.getTracks()) {
+      try {
+        await track.stop().timeout(const Duration(seconds: 2));
+      } catch (_) {}
+    }
+    try {
+      await stream.dispose().timeout(const Duration(seconds: 2));
+    } catch (_) {}
+  }
+
+  Future<void> _prepare(int attempt) async {
+    _local = await _resource(
+      _openMicrophone({
+        'audio': {
+          'echoCancellation': true,
+          'noiseSuppression': true,
+          'autoGainControl': true,
+        },
+        'video': false,
+      }),
+      attempt,
+      _releaseStream,
+      'Микрофон не ответил. Проверьте доступ Pingr к микрофону в настройках системы и повторите звонок.',
+    );
+    _check(attempt);
     final ice = <Map<String, dynamic>>[
       {'urls': 'stun:stun.l.google.com:19302'},
     ];
@@ -73,11 +139,20 @@ class CallController extends ChangeNotifier {
         ice.add({'urls': turn, 'username': user, 'credential': pass});
       }
     }
-    _peer = await createPeerConnection({
-      'iceServers': ice,
-      'sdpSemantics': 'unified-plan',
-    });
+    _check(attempt);
+    _peer = await _resource(
+      _openPeer({'iceServers': ice, 'sdpSemantics': 'unified-plan'}),
+      attempt,
+      (peer) async {
+        try {
+          await peer.close().timeout(const Duration(seconds: 2));
+        } catch (_) {}
+      },
+      'Не удалось подготовить аудиосоединение. Повторите звонок.',
+    );
+    _check(attempt);
     _peer!.onConnectionState = (s) {
+      if (_disposed || attempt != _attempt) return;
       if (s == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
         state = 'connected';
         connectedAt ??= DateTime.now();
@@ -89,22 +164,17 @@ class CallController extends ChangeNotifier {
         unawaited(end());
       }
     };
-    _local = await navigator.mediaDevices.getUserMedia({
-      'audio': {
-        'echoCancellation': true,
-        'noiseSuppression': true,
-        'autoGainControl': true,
-      },
-      'video': false,
-    });
     for (final track in _local!.getAudioTracks()) {
+      _check(attempt);
       track.enabled = !muted;
-      await _peer!.addTrack(track, _local!);
+      await _peer!.addTrack(track, _local!).timeout(mediaTimeout);
     }
+    _check(attempt);
   }
 
   Future<void> start(int chatId) async {
     if (active || busy) throw const FormatException('Завершите текущий звонок');
+    final attempt = ++_attempt;
     busy = true;
     error = '';
     chat = chatId;
@@ -114,34 +184,49 @@ class CallController extends ChangeNotifier {
       final store = _store;
       final owner = session.active!.id;
       await store.featureRpc('calls');
+      _check(attempt);
       if (session.active?.id != owner || !identical(session.store, store))
         throw const FormatException('Профиль сменён');
       state = 'preparing';
       _changed();
-      await _prepare();
-      final offer = await _description('offer');
+      await _prepare(attempt);
+      _check(attempt);
+      final offer = await _description(
+        'offer',
+      ).timeout(const Duration(seconds: 25));
+      _check(attempt);
       if (session.active?.id != owner || !identical(session.store, store))
         throw const FormatException('Профиль сменён');
-      id =
+      final created =
           await store.featureRpc('call_start', {
                 'p_chat': chatId,
                 'p_offer': offer,
               })
               as int;
+      if (attempt != _attempt || _disposed) {
+        await store.featureRpc('call_action', {
+          'p_id': created,
+          'p_action': 'end',
+        });
+        return;
+      }
+      id = created;
       caller = session.active!.id;
       state = 'calling';
     } catch (e) {
+      if (attempt != _attempt || _disposed || e is _CallCancelled) return;
       error = '';
       await _cleanup();
       rethrow;
     } finally {
-      busy = false;
+      if (attempt == _attempt) busy = false;
       _changed();
     }
   }
 
   Future<void> accept() async {
     if (incoming == null || busy) return;
+    final attempt = ++_attempt;
     busy = true;
     error = '';
     state = 'connecting';
@@ -149,23 +234,28 @@ class CallController extends ChangeNotifier {
     _changed();
     try {
       final value = incoming!, store = _store;
-      await _prepare();
+      await _prepare(attempt);
+      _check(attempt);
       await _peer!.setRemoteDescription(
         RTCSessionDescription(value['offer'] as String, 'offer'),
       );
       _remoteSet = true;
-      final answer = await _description('answer');
+      final answer = await _description(
+        'answer',
+      ).timeout(const Duration(seconds: 25));
+      _check(attempt);
       await store.featureRpc('call_action', {
         'p_id': id,
         'p_action': 'accept',
         'p_sdp': answer,
       });
     } catch (e) {
+      if (attempt != _attempt || _disposed || e is _CallCancelled) return;
       error = e.toString();
       await end();
       rethrow;
     } finally {
-      busy = false;
+      if (attempt == _attempt) busy = false;
       _changed();
     }
   }
@@ -254,28 +344,27 @@ class CallController extends ChangeNotifier {
 
   Future<void> end({bool decline = false}) async {
     final call = id;
+    final store = session.store;
+    // Invalidate pending microphone requests and close the UI immediately,
+    // even if the signaling server is temporarily unreachable.
+    await _cleanup();
+    _changed();
     try {
-      if (call != null && session.store is CloudStore)
-        await _store
+      if (call != null && store is CloudStore) {
+        await store
             .featureRpc('call_action', {
               'p_id': call,
               'p_action': decline ? 'decline' : 'end',
             })
             .timeout(const Duration(seconds: 5));
-    } catch (_) {
-    } finally {
-      await _cleanup();
-      _changed();
-    }
+      }
+    } catch (_) {}
   }
 
   Future<void> _cleanup() async {
+    ++_attempt;
     if (id != null) _seen.add(id!);
-    for (final t in _local?.getTracks() ?? <MediaStreamTrack>[]) {
-      t.stop();
-    }
-    await _local?.dispose();
-    await _peer?.close();
+    final local = _local, peer = _peer;
     _peer = null;
     _local = null;
     incoming = null;
@@ -284,10 +373,16 @@ class CallController extends ChangeNotifier {
     caller = null;
     callee = null;
     state = 'idle';
+    busy = false;
     muted = false;
     speaker = false;
     _remoteSet = false;
     connectedAt = null;
+    _changed();
+    if (local != null) await _releaseStream(local);
+    try {
+      await peer?.close().timeout(const Duration(seconds: 2));
+    } catch (_) {}
   }
 
   void clearError() {
@@ -317,4 +412,8 @@ class CallController extends ChangeNotifier {
     unawaited(_cleanup());
     super.dispose();
   }
+}
+
+class _CallCancelled implements Exception {
+  const _CallCancelled();
 }
