@@ -117,7 +117,7 @@ class _BotFatherState extends State<BotFatherScreen> {
                   ),
                   TextButton.icon(
                     onPressed: () => copy(token, 'Токен'),
-                    icon: const Icon(CupertinoIcons.key),
+                    icon: const Icon(CupertinoIcons.lock),
                     label: const Text('Скопировать токен'),
                   ),
                   const Text(

@@ -93,13 +93,15 @@ class _PeopleSearchState extends State<PeopleSearch> {
                     ),
                   )
                 : people.isEmpty
-                ? EmptyState(
-                    icon: CupertinoIcons.person_2,
-                    title: query.length < 3
-                        ? 'Введите имя пользователя'
-                        : 'Профиль не найден',
-                    detail:
-                        'Минимум 3 символа. Человек должен зарегистрироваться в том же проекте Pingr.',
+                ? SingleChildScrollView(
+                    child: EmptyState(
+                      icon: CupertinoIcons.person_2,
+                      title: query.length < 3
+                          ? 'Введите имя пользователя'
+                          : 'Профиль не найден',
+                      detail:
+                          'Минимум 3 символа. Человек должен зарегистрироваться в том же проекте Pingr.',
+                    ),
                   )
                 : ListView(
                     children: [
