@@ -50,25 +50,35 @@ class CallController extends ChangeNotifier {
     return s;
   }
 
-  Future<String> _description(String type) async {
+  Future<String> _description(String type, int attempt) async {
+    _check(attempt);
+    final peer = _peer!;
     final complete = Completer<void>();
-    _peer!.onIceGatheringState = (state) {
+    peer.onIceGatheringState = (state) {
       if (state == RTCIceGatheringState.RTCIceGatheringStateComplete &&
-          !complete.isCompleted)
+          !complete.isCompleted) {
         complete.complete();
+      }
     };
-    final d = type == 'offer'
-        ? await _peer!.createOffer()
-        : await _peer!.createAnswer();
-    await _peer!.setLocalDescription(d);
-    if (_peer!.iceGatheringState !=
+    final description = type == 'offer'
+        ? await peer.createOffer()
+        : await peer.createAnswer();
+    _check(attempt);
+    await peer.setLocalDescription(description);
+    _check(attempt);
+    if (peer.iceGatheringState !=
         RTCIceGatheringState.RTCIceGatheringStateComplete) {
       await complete.future.timeout(
         const Duration(seconds: 15),
         onTimeout: () {},
       );
     }
-    return (await _peer!.getLocalDescription())!.sdp!;
+    _check(attempt);
+    final local = await peer.getLocalDescription();
+    _check(attempt);
+    if (local?.sdp == null)
+      throw const FormatException('Не удалось подготовить аудиосоединение');
+    return local!.sdp!;
   }
 
   void _check(int attempt) {
@@ -113,7 +123,7 @@ class CallController extends ChangeNotifier {
   }
 
   Future<void> _prepare(int attempt) async {
-    _local = await _resource(
+    _local = await _resource<MediaStream>(
       _openMicrophone({
         'audio': {
           'echoCancellation': true,
@@ -140,7 +150,7 @@ class CallController extends ChangeNotifier {
       }
     }
     _check(attempt);
-    _peer = await _resource(
+    _peer = await _resource<RTCPeerConnection>(
       _openPeer({'iceServers': ice, 'sdpSemantics': 'unified-plan'}),
       attempt,
       (peer) async {
@@ -193,6 +203,7 @@ class CallController extends ChangeNotifier {
       _check(attempt);
       final offer = await _description(
         'offer',
+        attempt,
       ).timeout(const Duration(seconds: 25));
       _check(attempt);
       if (session.active?.id != owner || !identical(session.store, store))
@@ -236,12 +247,16 @@ class CallController extends ChangeNotifier {
       final value = incoming!, store = _store;
       await _prepare(attempt);
       _check(attempt);
-      await _peer!.setRemoteDescription(
-        RTCSessionDescription(value['offer'] as String, 'offer'),
-      );
+      await _peer!
+          .setRemoteDescription(
+            RTCSessionDescription(value['offer'] as String, 'offer'),
+          )
+          .timeout(mediaTimeout);
+      _check(attempt);
       _remoteSet = true;
       final answer = await _description(
         'answer',
+        attempt,
       ).timeout(const Duration(seconds: 25));
       _check(attempt);
       await store.featureRpc('call_action', {
@@ -267,8 +282,11 @@ class CallController extends ChangeNotifier {
         session.store is! CloudStore)
       return;
     _polling = true;
+    final attempt = _attempt, store = _store;
     try {
-      final rows = (await _store.featureRpc('calls') as List).cast<Map>();
+      final rows = (await store.featureRpc('calls') as List).cast<Map>();
+      if (_disposed || attempt != _attempt || !identical(store, session.store))
+        return;
       if (busy && id == null) return;
       if (!active) {
         final next = rows
@@ -310,9 +328,12 @@ class CallController extends ChangeNotifier {
           !_remoteSet &&
           row['answer'] != null &&
           _peer != null) {
-        await _peer!.setRemoteDescription(
-          RTCSessionDescription(row['answer'] as String, 'answer'),
-        );
+        await _peer!
+            .setRemoteDescription(
+              RTCSessionDescription(row['answer'] as String, 'answer'),
+            )
+            .timeout(mediaTimeout);
+        if (_disposed || attempt != _attempt) return;
         _remoteSet = true;
         state = 'connecting';
         _changed();
@@ -330,6 +351,7 @@ class CallController extends ChangeNotifier {
       }
       if (state == 'connected') _changed();
     } catch (e) {
+      if (attempt != _attempt || _disposed) return;
       if (active &&
           _started != null &&
           DateTime.now().difference(_started!).inSeconds > 90) {
