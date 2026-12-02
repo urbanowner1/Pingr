@@ -11,3 +11,11 @@ assert.throws(()=>replyText({sticker:'unknown'}));
 const update=botUpdate({message_id:4,chat_id:5,user_id:6,username:'alice',text:'Hi',api_key:'must-not-leak'});
 assert.equal(update.update_id,'4');assert.ok(!JSON.stringify(update).includes('must-not-leak'));
 console.log('PASS: bot endpoint allowlist, private network rejection, reply bounds and secret-free updates.');
+
+const {parsePoll,parseSend,validToken} = await import('../../supabase/functions/pingr-bot-api/contract.mjs');
+assert.deepEqual(parsePoll({offset:5,timeout:20}),{offset:5,limit:100,timeout:20});
+for(const v of [{offset:-1},{limit:101},{timeout:26},{offset:'1'}]) assert.throws(()=>parsePoll(v));
+assert.equal(validToken('a'.repeat(64)),true);assert.equal(validToken('short'),false);
+assert.equal(parseSend({chat_id:1,request_id:'50000000-0000-4000-8000-000000000002'}).reply,null);
+assert.throws(()=>parseSend({chat_id:1,request_id:'not-a-uuid'}));
+console.log('PASS: polling API parameter validation and token format.');

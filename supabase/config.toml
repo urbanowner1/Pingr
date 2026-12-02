@@ -1,3 +1,7 @@
 [functions.pingr-bot]
 verify_jwt = false
 # JWT is checked explicitly against /auth/v1/user inside the function.
+
+[functions.pingr-bot-api]
+verify_jwt = false
+# A bot bearer token is hashed and checked by service-only RPCs.

@@ -1640,26 +1640,11 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
                       vertical: 6,
                     ),
                     child: Text(
-                      'БОТ · Сообщения передаются внешнему сервису владельца бота.',
+                      'БОТ · На сообщения отвечает программа владельца бота.',
                       style: TextStyle(
                         fontSize: 11,
                         color: scheme.onSurfaceVariant,
                       ),
-                    ),
-                  ),
-                if (botChat &&
-                    s.store is CloudStore &&
-                    (s.store as CloudStore).botError(c.id) != null)
-                  ListTile(
-                    dense: true,
-                    title: const Text('Бот не ответил'),
-                    subtitle: Text((s.store as CloudStore).botError(c.id)!),
-                    trailing: TextButton(
-                      onPressed: () async {
-                        await (s.store as CloudStore).retryBotReply(c.id);
-                        if (mounted) await reload();
-                      },
-                      child: const Text('Повторить'),
                     ),
                   ),
                 if (searching)

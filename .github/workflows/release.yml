@@ -46,7 +46,7 @@ jobs:
         with:
           deno-version: v2.x
       - name: Type-check bot relay
-        run: deno check supabase/functions/pingr-bot/index.ts
+        run: deno check supabase/functions/pingr-bot/index.ts supabase/functions/pingr-bot-api/index.ts
       - name: Verify history-redaction safeguards
         run: |
           python3 -m pip install --user git-filter-repo==2.47.0

@@ -158,39 +158,6 @@ class CloudStore extends ChatStore {
     sessions: sessions,
     preferenceCache: preferenceCache,
   );
-  final _botChats = <int>{};
-  final _knownBots = <int>{};
-  final _botPending = <int, int>{};
-  final _botErrors = <int, String>{};
-  final _botAttempted = <int>{};
-  String? botError(int chat) => _botErrors[chat];
-  Future<void> retryBotReply(int chat) async {
-    final message = _botPending[chat];
-    if (message != null) await _deliverBot(chat, message);
-  }
-
-  Future<void> _deliverBot(int chat, int message) async {
-    final epoch = _epoch;
-    _botPending[chat] = message;
-    _botErrors.remove(chat);
-    try {
-      final result = await _json('/functions/v1/pingr-bot', {
-        'message_id': message,
-      });
-      if (epoch != _epoch) return;
-      if (result is! Map || result['ok'] != true)
-        throw const FormatException('Бот недоступен');
-      if (_botPending[chat] == message) {
-        _botPending.remove(chat);
-        _botErrors.remove(chat);
-      }
-    } catch (_) {
-      if (epoch == _epoch)
-        _botErrors[chat] =
-            'Проверьте URL и API-ключ в PingrFather. На сервере нужна функция pingr-bot.';
-    }
-  }
-
   int? get actor => _actor;
   Future<List<User>> savedUsers() async =>
       (await sessions?.accounts() ?? []).map((a) => a.user).toList();
@@ -233,11 +200,6 @@ class CloudStore extends ChatStore {
     _online.clear();
     _typing.clear();
     _pending.clear();
-    _botChats.clear();
-    _knownBots.clear();
-    _botPending.clear();
-    _botErrors.clear();
-    _botAttempted.clear();
   }
 
   @override
@@ -450,7 +412,6 @@ class CloudStore extends ChatStore {
     final values = (rows as List)
         .map((v) => User.from(Map<String, Object?>.from(v as Map)))
         .toList();
-    _knownBots.addAll(values.where((u) => u.isBot).map((u) => u.id));
     return values;
   }
 
@@ -463,7 +424,6 @@ class CloudStore extends ChatStore {
   Future<int> direct(int actor, int peer) async {
     _checkActor(actor);
     final id = await _rpc('direct', {'p_peer': peer}) as int;
-    if (_knownBots.contains(peer)) _botChats.add(id);
     return id;
   }
 
@@ -473,9 +433,6 @@ class CloudStore extends ChatStore {
     final values = (await _rpc('chats', {'p_query': query}) as List)
         .map((v) => Chat.from(Map<String, Object?>.from(v as Map)))
         .toList();
-    for (final chat in values) {
-      if (chat.isBot) _botChats.add(chat.id);
-    }
     return values;
   }
 
@@ -493,13 +450,6 @@ class CloudStore extends ChatStore {
         (await _rpc('messages', {'p_chat': chat, 'p_before': before}) as List)
             .map((v) => Message.from(Map<String, Object?>.from(v as Map)))
             .toList();
-    if (before == null && _botChats.contains(chat)) {
-      final own = values
-          .where((m) => m.senderId == actor && !m.deleted && !m.hidden)
-          .firstOrNull;
-      if (own != null && _botAttempted.add(own.id))
-        unawaited(_deliverBot(chat, own.id));
-    }
     return values;
   }
 
@@ -554,7 +504,7 @@ class CloudStore extends ChatStore {
       }
       pending.uploaded = true;
     }
-    final sentId = await _rpc('send', {
+    await _rpc('send', {
       'p_chat': chat,
       'p_text': text,
       'p_nonce': pending.nonce,
@@ -562,10 +512,6 @@ class CloudStore extends ChatStore {
       'p_reply': reply,
     });
     _pending.remove(chat);
-    if (_botChats.contains(chat)) {
-      _botAttempted.add(sentId as int);
-      unawaited(_deliverBot(chat, sentId));
-    }
   }
 
   static String _encodePath(String path) =>

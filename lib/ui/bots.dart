@@ -9,6 +9,7 @@ import '../data/models.dart';
 import 'dialog.dart';
 import 'shared.dart';
 
+// Kept for older source integrations. Bot tokens are now generated on the server.
 String newBotKey() {
   const alphabet =
       'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-';
@@ -18,6 +19,9 @@ String newBotKey() {
     (_) => alphabet[random.nextInt(alphabet.length)],
   ).join();
 }
+
+String botApiUrl(String projectUrl) =>
+    '${projectUrl.replaceFirst(RegExp(r'/$'), '')}/functions/v1/pingr-bot-api';
 
 class BotFatherScreen extends StatefulWidget {
   const BotFatherScreen({super.key});
@@ -30,7 +34,7 @@ class _BotFatherState extends State<BotFatherScreen> {
   List<Map<String, dynamic>> bots = [];
   bool busy = false;
   String status =
-      'Привет! Я PingrFather. Создаю ботов Pingr и подключаю их к Python-серверам.\n\n/newbot — создать бота\n/mybots — мои боты\n/help — документация';
+      'Привет! Я PingrFather. Создам бота и выдам URL Pingr Bot API и токен. Python-бот получает сообщения сам — свой HTTP-сервер и домен не нужны.\n\n/newbot — создать бота\n/mybots — мои боты\n/help — документация';
   CloudStore? get cloud {
     final store = Scope.of(context).store;
     return store is CloudStore ? store : null;
@@ -42,13 +46,13 @@ class _BotFatherState extends State<BotFatherScreen> {
     super.dispose();
   }
 
+  String errorText(Object e) => e is CloudFailure && e.code == 'PGRST202'
+      ? 'Владелец сервера должен применить миграцию 005_bot_polling.sql после 004 и развернуть функцию pingr-bot-api. Инструкция — в документации.'
+      : e.toString().replaceFirst(RegExp(r'^FormatException:\s*'), '');
   Future<void> list() async {
     final store = cloud;
     if (store == null) {
-      setState(
-        () => status =
-            'Создание ботов доступно в облачном профиле. Стикеры работают и локально.',
-      );
+      setState(() => status = 'Создание ботов доступно в облачном профиле.');
       return;
     }
     setState(() => busy = true);
@@ -60,148 +64,133 @@ class _BotFatherState extends State<BotFatherScreen> {
         setState(() {
           bots = value;
           status = bots.isEmpty
-              ? 'У тебя пока нет ботов. Нажми «Создать бота».'
-              : 'Твои боты. Открой диалог или измени подключение. API-ключи в списке не показываются.';
+              ? 'Ботов пока нет. Нажми «Создать бота».'
+              : 'Твои боты. URL можно скопировать снова, токен показывается только при выдаче. Для старого бота выбери «Перевыпустить токен» — он перейдёт на новый API.';
         });
     } catch (e) {
-      if (mounted) {
-        setState(
-          () => status = e is CloudFailure && e.code == 'PGRST202'
-              ? 'На сервере нужна миграция 004_bots.sql и функция pingr-bot. Инструкция — по кнопке «Документация».'
-              : 'Не удалось получить ботов. Проверь подключение.',
-        );
-      }
+      if (mounted) setState(() => status = errorText(e));
     } finally {
       if (mounted) setState(() => busy = false);
     }
   }
 
-  Future<void> configure([Map<String, dynamic>? bot]) async {
+  Future<void> copy(String value, String label) async {
+    await Clipboard.setData(ClipboardData(text: value));
+    if (mounted)
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('$label скопирован')));
+  }
+
+  Future<void> issued(Map<String, dynamic>? value) async {
+    final store = cloud;
+    if (store == null) return;
+    final url = botApiUrl(store.config.url), token = value?['token'] as String?;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          token == null ? 'URL Pingr Bot API' : 'Бот готов к подключению',
+        ),
+        content: SizedBox(
+          width: 440,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('URL выдаётся Pingr автоматически:'),
+                const SizedBox(height: 8),
+                SelectableText(url),
+                TextButton.icon(
+                  onPressed: () => copy(url, 'URL'),
+                  icon: const Icon(CupertinoIcons.doc_on_clipboard),
+                  label: const Text('Скопировать URL'),
+                ),
+                if (token != null) ...[
+                  const SizedBox(height: 14),
+                  const Text('Токен · сохрани сейчас'),
+                  const SizedBox(height: 8),
+                  SelectableText(
+                    token,
+                    style: const TextStyle(fontFamily: 'monospace'),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => copy(token, 'Токен'),
+                    icon: const Icon(CupertinoIcons.key),
+                    label: const Text('Скопировать токен'),
+                  ),
+                  const Text(
+                    'Повторно показать этот токен нельзя. Не публикуй его и не отправляй в переписку.',
+                  ),
+                ],
+                const SizedBox(height: 14),
+                const Text(
+                  'Укажи URL и токен в окружении Python-примера и запусти bot.py. Свой сервер не нужен; компьютер или другое устройство с Python должно оставаться включённым.',
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: documentation, child: const Text('Инструкция')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Готово'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> create() async {
     final store = cloud;
     if (store == null) {
       await list();
       return;
     }
-    final name = TextEditingController(
-      text: bot?['display_name'] as String? ?? '',
-    );
-    final handle = TextEditingController(
-      text: bot?['username'] as String? ?? '',
-    );
-    final url = TextEditingController(text: bot?['endpoint'] as String? ?? '');
-    final key = TextEditingController(text: bot == null ? newBotKey() : '');
+    final name = TextEditingController(), handle = TextEditingController();
     final form = GlobalKey<FormState>();
-    bool saving = false, enabled = bot?['enabled'] != false;
+    bool saving = false;
     final owner = Scope.of(context).active?.id;
-    await showDialog<void>(
+    final result = await showDialog<Map<String, dynamic>>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, update) => AlertDialog(
-          title: Text(
-            bot == null ? 'Создать бота' : 'Подключение @${bot['username']}',
-          ),
+          title: const Text('Создать бота'),
           content: SizedBox(
-            width: 440,
+            width: 420,
             child: SingleChildScrollView(
               child: Form(
                 key: form,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (bot == null) ...[
-                      TextFormField(
-                        controller: name,
-                        decoration: const InputDecoration(
-                          labelText: 'Название',
-                        ),
-                        maxLength: 80,
-                        validator: (v) =>
-                            (v ?? '').trim().isEmpty ? 'Укажи название' : null,
-                      ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: handle,
-                        decoration: const InputDecoration(
-                          labelText: '@username, оканчивается на bot',
-                        ),
-                        validator: (v) =>
-                            RegExp(
-                                  r'^[a-z][a-z0-9_]{2,23}$',
-                                ).hasMatch(v ?? '') &&
-                                (v ?? '').endsWith('bot')
-                            ? null
-                            : '3–24 символа a–z, 0–9, _, в конце bot',
-                      ),
-                      const SizedBox(height: 12),
-                    ],
                     TextFormField(
-                      controller: url,
-                      autocorrect: false,
-                      decoration: const InputDecoration(
-                        labelText: 'URL',
-                        hintText: 'https://example.com/api/pingrbot',
-                      ),
-                      validator: (v) {
-                        final u = Uri.tryParse(v?.trim() ?? '');
-                        return u != null &&
-                                u.scheme == 'https' &&
-                                u.host.contains('.') &&
-                                u.userInfo.isEmpty &&
-                                !u.hasQuery &&
-                                !u.hasFragment &&
-                                (!u.hasPort || u.port == 443)
-                            ? null
-                            : 'Нужен HTTPS URL без ключа, параметров и логина';
-                      },
+                      controller: name,
+                      decoration: const InputDecoration(labelText: 'Название'),
+                      maxLength: 80,
+                      validator: (v) =>
+                          (v ?? '').trim().isEmpty ? 'Укажи название' : null,
                     ),
                     const SizedBox(height: 12),
                     TextFormField(
-                      controller: key,
-                      obscureText: true,
+                      controller: handle,
                       autocorrect: false,
-                      enableSuggestions: false,
-                      decoration: InputDecoration(
-                        labelText: bot == null
-                            ? 'API-ключ'
-                            : 'Новый API-ключ (пусто — оставить)',
-                        suffixIcon: IconButton(
-                          tooltip: 'Скопировать ключ',
-                          icon: const Icon(CupertinoIcons.doc_on_clipboard),
-                          onPressed: () async {
-                            await Clipboard.setData(
-                              ClipboardData(text: key.text),
-                            );
-                            if (ctx.mounted)
-                              ScaffoldMessenger.of(ctx).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'Ключ скопирован. Укажи его в PINGR_BOT_API_KEY на Python-сервере.',
-                                  ),
-                                ),
-                              );
-                          },
-                        ),
+                      decoration: const InputDecoration(
+                        labelText: '@username, оканчивается на bot',
                       ),
                       validator: (v) =>
-                          bot != null && (v ?? '').isEmpty ||
-                              (v ?? '').length >= 16 && (v ?? '').length <= 4096
+                          RegExp(r'^[a-z][a-z0-9_]{2,23}$').hasMatch(v ?? '') &&
+                              (v ?? '').endsWith('bot')
                           ? null
-                          : 'Ключ от 16 до 4096 символов',
+                          : '3–24 символа a–z, 0–9, _, в конце bot',
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 16),
                     const Text(
-                      'Скопируй ключ до сохранения: повторно показать его нельзя. URL должен быть разрешён владельцем сервера Pingr. Сообщения этому боту передаются на указанный URL.',
-                      style: TextStyle(fontSize: 12),
+                      'PingrFather сам выдаст URL и токен. Вставлять URL своего сервера не нужно.',
                     ),
-                    if (bot != null)
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Бот включён'),
-                        value: enabled,
-                        onChanged: saving
-                            ? null
-                            : (v) => update(() => enabled = v),
-                      ),
                   ],
                 ),
               ),
@@ -221,38 +210,80 @@ class _BotFatherState extends State<BotFatherScreen> {
                       try {
                         if (Scope.of(context).active?.id != owner)
                           throw const FormatException('Аккаунт изменился');
-                        await store.featureRpc(
-                          bot == null ? 'bot_create' : 'bot_update',
-                          {
-                            if (bot != null) 'p_bot': bot['id'],
-                            if (bot == null) 'p_name': name.text.trim(),
-                            if (bot == null) 'p_username': handle.text.trim(),
-                            'p_url': url.text.trim(),
-                            'p_api': key.text.isEmpty ? null : key.text,
-                            if (bot != null) 'p_enabled': enabled,
-                          },
+                        final value = Map<String, dynamic>.from(
+                          await store.featureRpc('bot_new', {
+                                'p_name': name.text.trim(),
+                                'p_username': handle.text.trim(),
+                              })
+                              as Map,
                         );
-                        if (ctx.mounted) Navigator.pop(ctx);
-                        if (mounted) await list();
+                        if (ctx.mounted) Navigator.pop(ctx, value);
                       } catch (e) {
                         if (ctx.mounted) {
-                          report(ctx, e);
+                          report(ctx, errorText(e));
                           update(() => saving = false);
                         }
                       }
                     },
-              child: Text(saving ? 'Сохранение…' : 'Сохранить'),
+              child: Text(saving ? 'Создание…' : 'Создать'),
             ),
           ],
         ),
       ),
     );
-    // Dialog exit animations can still hold the text fields for one frame.
     await Future<void>.delayed(const Duration(milliseconds: 300));
     name.dispose();
     handle.dispose();
-    url.dispose();
-    key.dispose();
+    if (result != null && mounted) {
+      await issued(result);
+      if (mounted) await list();
+    }
+  }
+
+  Future<void> rotate(Map<String, dynamic> bot) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Выдать новый токен?'),
+        content: const Text(
+          'Старый токен и прежнее подключение перестанут работать. Укажи новый токен в Python-боте.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Перевыпустить'),
+          ),
+        ],
+      ),
+    );
+    if (yes != true || !mounted || cloud == null) return;
+    try {
+      final result = Map<String, dynamic>.from(
+        await cloud!.featureRpc('bot_token', {'p_bot': bot['id']}) as Map,
+      );
+      if (mounted) {
+        await issued(result);
+        if (mounted) await list();
+      }
+    } catch (e) {
+      if (mounted) report(context, errorText(e));
+    }
+  }
+
+  Future<void> toggle(Map<String, dynamic> bot) async {
+    try {
+      await cloud!.featureRpc('bot_toggle', {
+        'p_bot': bot['id'],
+        'p_enabled': bot['enabled'] != true,
+      });
+      if (mounted) await list();
+    } catch (e) {
+      if (mounted) report(context, errorText(e));
+    }
   }
 
   Future<void> open(Map<String, dynamic> bot) async {
@@ -260,8 +291,10 @@ class _BotFatherState extends State<BotFatherScreen> {
     if (store == null || session.active == null) return;
     try {
       final id = await store.direct(session.active!.id, bot['id'] as int);
-      final chats = await store.chats(session.active!.id, '');
-      final chat = chats.firstWhere((c) => c.id == id);
+      final chat = (await store.chats(
+        session.active!.id,
+        '',
+      )).firstWhere((c) => c.id == id);
       if (mounted)
         await Navigator.push(
           context,
@@ -278,7 +311,7 @@ class _BotFatherState extends State<BotFatherScreen> {
           ),
         );
     } catch (e) {
-      if (mounted) report(context, e);
+      if (mounted) report(context, errorText(e));
     }
   }
 
@@ -297,7 +330,7 @@ class _BotFatherState extends State<BotFatherScreen> {
     input.clear();
     switch (value.trim().toLowerCase()) {
       case '/newbot':
-        configure();
+        create();
       case '/mybots':
         list();
       case '/help':
@@ -342,7 +375,7 @@ class _BotFatherState extends State<BotFatherScreen> {
                   runSpacing: 8,
                   children: [
                     FilledButton.tonal(
-                      onPressed: busy ? null : () => configure(),
+                      onPressed: busy ? null : create,
                       child: const Text('Создать бота'),
                     ),
                     OutlinedButton(
@@ -370,10 +403,34 @@ class _BotFatherState extends State<BotFatherScreen> {
                         '@${bot['username']} · ${bot['enabled'] == true ? 'Включён' : 'Выключен'}',
                       ),
                       onTap: () => open(bot),
-                      trailing: IconButton(
-                        tooltip: 'Настроить бота',
-                        icon: const Icon(CupertinoIcons.slider_horizontal_3),
-                        onPressed: () => configure(bot),
+                      trailing: PopupMenuButton<String>(
+                        tooltip: 'Управление ботом',
+                        onSelected: (value) {
+                          switch (value) {
+                            case 'url':
+                              issued(null);
+                            case 'token':
+                              rotate(bot);
+                            case 'toggle':
+                              toggle(bot);
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          const PopupMenuItem(
+                            value: 'url',
+                            child: Text('Скопировать URL API'),
+                          ),
+                          const PopupMenuItem(
+                            value: 'token',
+                            child: Text('Перевыпустить токен'),
+                          ),
+                          PopupMenuItem(
+                            value: 'toggle',
+                            child: Text(
+                              bot['enabled'] == true ? 'Выключить' : 'Включить',
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../data/models.dart';
 import '../data/session.dart';
 import 'shared.dart';
+import 'bots.dart';
 
 class PeopleSearch extends StatefulWidget {
   const PeopleSearch({super.key});
@@ -69,6 +70,16 @@ class _PeopleSearchState extends State<PeopleSearch> {
                 prefixIcon: Icon(CupertinoIcons.search),
               ),
               onChanged: search,
+            ),
+          ),
+          ListTile(
+            key: const ValueKey('father-search-result'),
+            leading: const Icon(CupertinoIcons.command),
+            title: const Row(children: [Text('PingrFather'), BotBadge()]),
+            subtitle: const Text('Создание ботов · официальный помощник Pingr'),
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const BotFatherScreen()),
             ),
           ),
           Expanded(

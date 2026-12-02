@@ -108,6 +108,9 @@ class _HomeState extends State<HomeScreen> {
     super.didChangeDependencies();
     if (!initialized) {
       initialized = true;
+      searchFocus.addListener(() {
+        if (mounted) setState(() {});
+      });
       requestNotifier = Scope.of(context).requestedChat;
       requestNotifier!.addListener(_requested);
       refresh();
@@ -451,14 +454,6 @@ class _HomeState extends State<HomeScreen> {
                   ),
                 ),
                 const Spacer(),
-                action(
-                  'PingrFather · БОТ',
-                  CupertinoIcons.command,
-                  () => Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const BotFatherScreen()),
-                  ),
-                ),
                 action('Настройки', CupertinoIcons.settings, settings),
               ],
             ),
@@ -549,8 +544,7 @@ class _HomeState extends State<HomeScreen> {
               ),
             ),
           ),
-          if (filter == 'all' &&
-              (query.isEmpty || 'pingrfather'.contains(query.toLowerCase())))
+          if (searchFocus.hasFocus || query.isNotEmpty)
             ListTile(
               dense: true,
               leading: const Icon(CupertinoIcons.command),
