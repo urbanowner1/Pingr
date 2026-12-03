@@ -114,7 +114,7 @@ class UpdateService {
         p.join(dir.path, 'Pingr-${update.build}${p.extension(update.name)}'),
       );
       if (await target.exists()) await target.delete();
-      return partial.rename(target.path);
+      return await partial.rename(target.path);
     } finally {
       await sink?.close();
       if (await partial.exists()) await partial.delete();

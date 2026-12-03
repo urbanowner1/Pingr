@@ -1,5 +1,7 @@
 import 'package:flutter/cupertino.dart';
 
+import '../data/i18n.dart';
+
 enum PreferenceGroup { look, messages, list, controls, access }
 
 enum PreferenceKind { toggle, choice, slider }
@@ -33,19 +35,19 @@ class PreferenceSpec {
   });
 }
 
-const groupNames = {
-  PreferenceGroup.look: 'Темы и оформление',
-  PreferenceGroup.messages: 'Сообщения',
-  PreferenceGroup.list: 'Список чатов',
-  PreferenceGroup.controls: 'Управление',
-  PreferenceGroup.access: 'Удобство и доступность',
+Map<PreferenceGroup, String> groupNames(Strings s) => {
+  PreferenceGroup.look: s.t('group_look'),
+  PreferenceGroup.messages: s.t('group_messages'),
+  PreferenceGroup.list: s.t('group_list'),
+  PreferenceGroup.controls: s.t('group_controls'),
+  PreferenceGroup.access: s.t('group_access'),
 };
-const groupDetails = {
-  PreferenceGroup.look: 'Цвет, фон и поверхности',
-  PreferenceGroup.messages: 'Пузыри, текст и время',
-  PreferenceGroup.list: 'Плотность, аватары и превью',
-  PreferenceGroup.controls: 'Клавиатура, ввод и вложения',
-  PreferenceGroup.access: 'Контраст, движение и подсказки',
+Map<PreferenceGroup, String> groupDetails(Strings s) => {
+  PreferenceGroup.look: s.t('group_look_detail'),
+  PreferenceGroup.messages: s.t('group_messages_detail'),
+  PreferenceGroup.list: s.t('group_list_detail'),
+  PreferenceGroup.controls: s.t('group_controls_detail'),
+  PreferenceGroup.access: s.t('group_access_detail'),
 };
 const groupIcons = {
   PreferenceGroup.look: CupertinoIcons.paintbrush,
@@ -99,6 +101,18 @@ const preferenceSpecs = <PreferenceSpec>[
       PreferenceOption('glow', 'Сияние'),
       PreferenceOption('dots', 'Точки'),
       PreferenceOption('grid', 'Сетка'),
+    ],
+  ),
+  PreferenceSpec(
+    'language',
+    'Язык интерфейса',
+    'Русский или английский без перезапуска',
+    PreferenceGroup.look,
+    CupertinoIcons.globe,
+    kind: PreferenceKind.choice,
+    options: [
+      PreferenceOption('ru', 'Русский'),
+      PreferenceOption('en', 'English'),
     ],
   ),
   PreferenceSpec(

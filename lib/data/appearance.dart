@@ -2,6 +2,7 @@
 /// All options fit the existing per-account preference document.
 class Appearance {
   String mode, palette, wallpaper, bubbleStyle, density;
+  String language;
   double bubble,
       card,
       font,
@@ -58,6 +59,7 @@ class Appearance {
         'comfortable',
         'spacious',
       ], 'comfortable'),
+      language = _choice(m, 'language', ['ru', 'en'], 'ru'),
       bubble = _number(m, 'bubble', 20, 4, 28),
       card = _number(m, 'card', 22, 4, 28),
       font = _number(m, 'font', 16, 12, 26),
@@ -123,6 +125,7 @@ class Appearance {
     'wallpaper': wallpaper,
     'bubbleStyle': bubbleStyle,
     'density': density,
+    'language': language,
     'bubble': bubble,
     'card': card,
     'font': font,

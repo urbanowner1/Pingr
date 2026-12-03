@@ -71,6 +71,7 @@ class Store extends ChatStore {
     await d.execute(
       'ALTER TABLE messages ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0',
     );
+    await d.execute('ALTER TABLE messages ADD COLUMN reply_markup TEXT');
     await d.execute(
       'CREATE TABLE hidden_messages(message_id INTEGER REFERENCES messages(id), user_id INTEGER REFERENCES users(id), PRIMARY KEY(message_id,user_id))',
     );
@@ -229,6 +230,8 @@ class Store extends ChatStore {
       CASE WHEN q.deleted=0 AND NOT EXISTS(SELECT 1 FROM hidden_messages h WHERE h.message_id=q.id AND h.user_id=$actor) THEN coalesce(nullif(q.text,''),CASE WHEN q.media_path IS NOT NULL THEN 'Вложение' END) END quote,
       (SELECT group_concat(emoji,'|') FROM reactions WHERE message_id=m.id) reactions FROM messages m
       LEFT JOIN messages q ON q.id=m.reply_id WHERE m.chat_id=? ORDER BY m.id DESC''',
+      // reply_markup is stored verbatim; Message.from parses it defensively,
+      // so unknown or foreign keyboard payloads are simply ignored.
       [chat],
     )).map(Message.from).toList();
   });
@@ -239,6 +242,7 @@ class Store extends ChatStore {
     String text, {
     String? source,
     int? reply,
+    InlineKeyboard? keyboard,
   }) async {
     if (text.trim().isEmpty && source == null) return;
     Directory? folder;
@@ -276,6 +280,7 @@ class Store extends ChatStore {
           'timestamp': DateTime.now().millisecondsSinceEpoch,
           'is_read': c['is_self'],
           'reply_id': reply,
+          'reply_markup': keyboard?.encode(),
         });
       });
     } catch (_) {
@@ -327,6 +332,14 @@ class Store extends ChatStore {
     if (rows.isEmpty || (owner && rows.single['sender_id'] != actor))
       throw const FormatException('Сообщение недоступно');
   }
+
+  /// Local profiles have no bot backend, so inline keyboards never arrive and
+  /// callback presses are rejected explicitly instead of silently doing nothing.
+  @override
+  Future<int?> callback(int chat, int actor, int message, String data) =>
+      Future.error(
+        const FormatException('Кнопки ботов доступны только в облачном режиме'),
+      );
 
   @override
   Future<void> editMessage(int chat, int actor, int message, String text) =>

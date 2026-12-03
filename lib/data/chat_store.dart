@@ -38,7 +38,15 @@ abstract class ChatStore {
     String text, {
     String? source,
     int? reply,
+    InlineKeyboard? keyboard,
   });
+
+  /// Submits an inline-keyboard callback to the bot behind [chat].
+  /// The button caption is not echoed into the history; the store returns the
+  /// most relevant bot message id when the backend reports it, so the UI can
+  /// keep the press spinner on the right bubble.
+  Future<int?> callback(int chat, int actor, int message, String data) =>
+      Future.error(const FormatException('Боты с кнопками не поддерживаются'));
   Future<void> editMessage(int chat, int actor, int message, String text) =>
       Future.error(const FormatException('Обновите сервер для редактирования'));
   Future<void> deleteMessage(

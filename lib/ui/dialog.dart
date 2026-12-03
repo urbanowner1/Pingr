@@ -21,12 +21,15 @@ import 'package:flutter/services.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path/path.dart' as p;
 import 'package:url_launcher/url_launcher.dart';
+import '../data/i18n.dart';
 import '../data/models.dart';
+import '../data/polls.dart';
 import '../data/session.dart';
 import 'shared.dart';
 import 'bot_buttons.dart';
 import 'motion.dart';
 import 'chat_surface.dart';
+import 'poll_card.dart';
 
 class DialogScreen extends StatefulWidget {
   final Chat chat;
@@ -47,6 +50,10 @@ class DialogScreen extends StatefulWidget {
 class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
   final selection = <int>{};
   bool batchBusy = false, selecting = false;
+  /// Pending callback presses, keyed as `messageId:callbackData` so each
+  /// button can show its own spinner while the bot request is in flight.
+  final callbackBusy = <String>{};
+  final botStarted = <int>{};
   DateTime? dateFilter;
   String? scheduleSignature, scheduleNonce;
   final recordClock = Stopwatch();
@@ -96,6 +103,7 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
       scroll = ScrollController();
   late Session s;
   late int actor;
+  PollController? polls;
   bool ready = false, sending = false, loading = true;
   Object? error;
   Message? reply;
@@ -110,6 +118,12 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
       actor = s.active!.id;
       draftStore = s.store;
       s.openedChat = widget.chat.id;
+      final store = s.store;
+      if (store is CloudStore) {
+        polls = PollController(store, onMessage: (_, __) => unawaited(reload()))
+          ..addListener(_onPollsChanged);
+        unawaited(polls!.load(widget.chat.id));
+      }
       Future.microtask(() async {
         if (!mounted) return;
         await s.markUnread(widget.chat.id, false);
@@ -155,6 +169,9 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     polling?.cancel();
+    polls?.removeListener(_onPollsChanged);
+    polls?.dispose();
+    polls = null;
     recordTimer?.cancel();
     amplitude?.cancel();
     if (ready && s.openedChat == widget.chat.id) s.openedChat = null;
@@ -176,6 +193,11 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
     focus.dispose();
     scroll.dispose();
     super.dispose();
+  }
+
+  void _onPollsChanged() {
+    if (!mounted) return;
+    unawaited(reload());
   }
 
   Future<void> reload() async {
@@ -940,6 +962,35 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
     }
   }
 
+  /// Opens the poll composer and publishes the poll through [polls].
+  Future<void> composePoll() async {
+    final controller = polls;
+    if (controller == null) return;
+    final draft = await showDialog<_PollDraft>(
+      context: context,
+      builder: (_) => const _PollComposer(),
+    );
+    if (draft == null || !mounted) return;
+    try {
+      final created = await controller.create(
+        chat: widget.chat.id,
+        question: draft.question,
+        options: draft.options,
+        multiple: draft.multiple,
+        anonymous: draft.anonymous,
+      );
+      if (created == null) {
+        if (mounted) {
+          report(context, const FormatException('Не удалось создать опрос'));
+        }
+        return;
+      }
+      await reload();
+    } catch (e) {
+      if (mounted) report(context, e);
+    }
+  }
+
   Future<void> viewFile(String relative) async {
     try {
       if (isPhoto(relative)) {
@@ -1224,6 +1275,24 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
                     color: fg,
                     weight: a.boldMessages ? FontWeight.w600 : null,
                   ),
+                if (polls != null && polls!.pollForMessage(m.id) != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: AnimatedBuilder(
+                      animation: polls!,
+                      builder: (context, _) {
+                        final p = polls!.pollForMessage(m.id);
+                        if (p == null) return const SizedBox.shrink();
+                        return PollCard(
+                          key: ValueKey('poll-${p.id}'),
+                          poll: p,
+                          controller: polls!,
+                          mine: mine,
+                          foreground: fg,
+                        );
+                      },
+                    ),
+                  ),
                 if (isVoice(m.mediaPath))
                   VoicePlayer(
                     key: ValueKey('voice-${m.id}'),
@@ -1332,14 +1401,50 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
         ),
       ),
     );
+    final keyboard = m.keyboard;
+    final bubbleBody = keyboard == null || keyboard.isEmpty
+        ? content
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              content,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+                child: BotInlineKeyboard(
+                  key: ValueKey('inline-${m.id}'),
+                  keyboard: keyboard,
+                  foreground: fg,
+                  onCallback: (button) => pressCallback(m, button),
+                ),
+              ),
+            ],
+          );
     return selecting
         ? MessageSelectionRow(
             key: ValueKey('selection-${m.id}'),
             selected: selection.contains(m.id),
             onToggle: () => toggleSelected(m),
-            child: content,
+            child: bubbleBody,
           )
-        : content;
+        : bubbleBody;
+  }
+
+  /// Callback press: no caption is echoed into the chat, only callback_data is
+  /// posted to the backend. The pressed bubble keeps a spinner until the reply
+  /// arrives, then the history reloads to pick up the bot answer.
+  Future<void> pressCallback(Message m, InlineButton button) async {
+    final data = button.callback;
+    if (data == null || callbackBusy.contains('${m.id}:$data')) return;
+    setState(() => callbackBusy.add('${m.id}:$data'));
+    try {
+      await s.store.callback(widget.chat.id, actor, m.id, data);
+      await reload();
+    } catch (error) {
+      if (mounted) report(context, error);
+    } finally {
+      if (mounted) setState(() => callbackBusy.remove('${m.id}:$data'));
+    }
   }
 
   Widget contextStrip(
@@ -1871,11 +1976,23 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
                                 autoLoad: true,
                               ),
                             ),
+                          if (needsBotStart)
+                            BotStartBar(onStart: sending ? null : startBot),
                           Padding(
                             padding: const EdgeInsets.fromLTRB(6, 10, 10, 10),
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 4),
+                                  child: action(
+                                    context.s.t('poll_create'),
+                                    CupertinoIcons.chart_bar_alt_fill,
+                                    sending || recording || editing != null
+                                        ? null
+                                        : composePoll,
+                                  ),
+                                ),
                                 Padding(
                                   padding: const EdgeInsets.only(bottom: 4),
                                   child: action(
@@ -1997,6 +2114,163 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Result of the poll composer dialog.
+class _PollDraft {
+  final String question;
+  final List<String> options;
+  final bool multiple;
+  final bool anonymous;
+
+  const _PollDraft({
+    required this.question,
+    required this.options,
+    required this.multiple,
+    required this.anonymous,
+  });
+}
+
+/// Collects the question, answer options and flags for a new poll.
+class _PollComposer extends StatefulWidget {
+  const _PollComposer();
+
+  @override
+  State<_PollComposer> createState() => _PollComposerState();
+}
+
+class _PollComposerState extends State<_PollComposer> {
+  final question = TextEditingController();
+  final options = <TextEditingController>[
+    TextEditingController(),
+    TextEditingController(),
+  ];
+  bool multiple = false, anonymous = false;
+
+  @override
+  void dispose() {
+    question.dispose();
+    for (final c in options) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  void _addOption() {
+    if (options.length >= 10) return;
+    setState(() => options.add(TextEditingController()));
+  }
+
+  void _removeOption(int index) {
+    if (options.length <= 2) return;
+    setState(() {
+      options.removeAt(index).dispose();
+    });
+  }
+
+  bool get _valid =>
+      question.text.trim().isNotEmpty &&
+      options.where((c) => c.text.trim().isNotEmpty).length >= 2;
+
+  void _submit() {
+    if (!_valid) return;
+    final texts = options
+        .map((c) => c.text.trim())
+        .where((t) => t.isNotEmpty)
+        .toList();
+    Navigator.pop(
+      context,
+      _PollDraft(
+        question: question.text.trim(),
+        options: texts,
+        multiple: multiple,
+        anonymous: anonymous,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.s;
+    return AlertDialog(
+      title: Text(s.t('poll_create')),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: question,
+              autofocus: true,
+              textCapitalization: TextCapitalization.sentences,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: s.t('poll_question'),
+                hintText: s.t('poll_question_hint'),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(s.t('poll_options'), style: Theme.of(context).textTheme.labelLarge),
+            const SizedBox(height: 8),
+            for (var i = 0; i < options.length; i++)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: options[i],
+                        onChanged: (_) => setState(() {}),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          hintText: s.t1('poll_option_hint', {'n': i + 1}),
+                        ),
+                      ),
+                    ),
+                    if (options.length > 2)
+                      IconButton(
+                        tooltip: s.t('cancel'),
+                        icon: const Icon(CupertinoIcons.minus_circle, size: 20),
+                        onPressed: () => _removeOption(i),
+                      ),
+                  ],
+                ),
+              ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: options.length >= 10 ? null : _addOption,
+                icon: const Icon(CupertinoIcons.plus_circle, size: 18),
+                label: Text(s.t('poll_add_option')),
+              ),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: multiple,
+              onChanged: (v) => setState(() => multiple = v),
+              title: Text(s.t('poll_multiple')),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: anonymous,
+              onChanged: (v) => setState(() => anonymous = v),
+              title: Text(s.t('poll_anonymous')),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(s.cancel),
+        ),
+        FilledButton(
+          onPressed: _valid ? _submit : null,
+          child: Text(s.t('poll_publish')),
+        ),
+      ],
     );
   }
 }

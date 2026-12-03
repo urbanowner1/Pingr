@@ -9,6 +9,7 @@ import 'bubbles_layout_test.dart' show settleDb;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pingr/data/bot_credentials.dart';
 import 'persistent_sessions_test.dart' show MemoryVault;
+import 'store_cleanup.dart' show closeStoreAndDelete;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -64,10 +65,7 @@ void main() {
       expect(find.text('Токен: $token'), findsNothing);
       await tester.pumpWidget(const SizedBox());
       session.dispose();
-      await tester.runAsync(() async {
-        await store.db.close();
-        await root.delete(recursive: true);
-      });
+      await tester.runAsync(() => closeStoreAndDelete(store.db, root));
     },
   );
 

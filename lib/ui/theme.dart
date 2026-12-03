@@ -90,7 +90,7 @@ ThemeData pingrTheme(
       builders: {
         for (final platform in TargetPlatform.values)
           platform: a.animations
-              ? const CupertinoPageTransitionsBuilder()
+              ? const _SlidePageTransitionsBuilder()
               : const _NoMotion(),
       },
     ),
@@ -245,6 +245,26 @@ ThemeData pingrTheme(
       overlayColor: scheme.primary.withValues(alpha: .1),
       thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
     ),
+  );
+}
+
+/// Horizontal slide used on every platform; replaces the Cupertino builder,
+/// which is no longer a class in Flutter 3.47.
+class _SlidePageTransitionsBuilder extends PageTransitionsBuilder {
+  const _SlidePageTransitionsBuilder();
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) => SlideTransition(
+    position: Tween<Offset>(
+      begin: const Offset(1, 0),
+      end: Offset.zero,
+    ).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic)),
+    child: child,
   );
 }
 

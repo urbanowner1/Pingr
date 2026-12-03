@@ -1,30 +1,32 @@
+# Flutter / Dart
 .dart_tool/
-build/
 .flutter-plugins
 .flutter-plugins-dependencies
-android/local.properties
-android/.gradle/
-android/key.properties
-*.jks
-windows/flutter/ephemeral/
+.packages
+.pub-cache/
+.pub/
+build/
+*.log
 
-dist/
-*.apk
-android/.kotlin/
-android/app/.cxx/
+# IDE
+.idea/
+.vscode/
 *.iml
-# Local backend test dependencies.
-backend/node_modules/
+*.ipr
+*.iws
 
-# Local build configuration (contains per-deployment parameters).
-config/*.json
-!config/example.json
+# OS
+Thumbs.db
+desktop.ini
+.DS_Store
 
-__pycache__/
-
-# Bot runtime secrets and local Supabase state.
+# Локальные секреты
+config/local.json
 .env
 .env.*
-supabase/.temp/
 
-.pingr-bot-*-offset.json*
+# Windows / CMake
+windows/flutter/ephemeral/
+**/ephemeral/
+*.user
+*.suo

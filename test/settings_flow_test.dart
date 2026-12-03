@@ -6,6 +6,7 @@ import 'package:pingr/main.dart';
 import 'package:pingr/data/session.dart';
 import 'package:pingr/data/store.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'store_cleanup.dart' show closeStoreAndDelete;
 
 Future<void> settleDb(WidgetTester tester) async {
   for (var i = 0; i < 20; i++) {
@@ -57,8 +58,7 @@ void main() {
         });
         addTearDown(() async {
           session.dispose();
-          await store.db.close();
-          await root.delete(recursive: true);
+          await closeStoreAndDelete(store.db, root);
         });
         await tester.pumpWidget(Pingr(session: session));
         await settleDb(tester);
@@ -126,8 +126,7 @@ void main() {
       });
       addTearDown(() async {
         session.dispose();
-        await store.db.close();
-        await root.delete(recursive: true);
+        await closeStoreAndDelete(store.db, root);
       });
       await tester.pumpWidget(Pingr(session: session));
       await settleDb(tester);

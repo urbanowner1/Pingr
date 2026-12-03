@@ -13,6 +13,7 @@ import 'package:pingr/data/store.dart';
 import 'package:pingr/main.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'bubbles_layout_test.dart' show settleDb;
+import 'store_cleanup.dart' show closeStoreAndDelete;
 
 class _DirectOnly extends Fake implements ChatStore {
   int calls = 0;
@@ -110,10 +111,7 @@ void main() {
       expect(recentSearches(session).first.kind, SearchKind.father);
       await tester.pumpWidget(const SizedBox());
       session.dispose();
-      await tester.runAsync(() async {
-        await store.db.close();
-        await root.delete(recursive: true);
-      });
+      await tester.runAsync(() => closeStoreAndDelete(store.db, root));
     },
   );
   test('Bot API URL is generated from the current project', () {
@@ -173,10 +171,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pumpWidget(const SizedBox());
       session.dispose();
-      await tester.runAsync(() async {
-        await store.db.close();
-        await root.delete(recursive: true);
-      });
+      await tester.runAsync(() => closeStoreAndDelete(store.db, root));
     },
   );
   test(
@@ -221,8 +216,7 @@ void main() {
       await session.setOption('recentSearches', <Map<String, dynamic>>[]);
       expect(recentSearches(session), isEmpty);
       session.dispose();
-      await store.db.close();
-      await root.delete(recursive: true);
+      await closeStoreAndDelete(store.db, root);
     },
   );
 }

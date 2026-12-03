@@ -173,6 +173,7 @@ class CloudStore extends ChatStore {
     _user = saved.user;
     _expires = DateTime(1970);
     await sessions!.select(saved.authId);
+    _sessionChanged();
     return saved.user;
   }
 
@@ -192,6 +193,20 @@ class CloudStore extends ChatStore {
     return Map<String, dynamic>.from(doc?['value'] as Map? ?? {});
   }
 
+  /// Listeners fired whenever the signed-in identity changes (restore, refresh
+  /// of a different account, sign out). Feature controllers such as polls use
+  /// this to rebuild their caches instead of polling the store.
+  final List<void Function()> _sessionListeners = [];
+  void addSessionListener(void Function() listener) =>
+      _sessionListeners.add(listener);
+  void removeSessionListener(void Function() listener) =>
+      _sessionListeners.remove(listener);
+  void _sessionChanged() {
+    for (final l in List<void Function()>.of(_sessionListeners)) {
+      l();
+    }
+  }
+
   void suspend() {
     _epoch++;
     _access = _refresh = _authId = _email = null;
@@ -200,6 +215,7 @@ class CloudStore extends ChatStore {
     _online.clear();
     _typing.clear();
     _pending.clear();
+    _sessionChanged();
   }
 
   @override
@@ -287,6 +303,55 @@ class CloudStore extends ChatStore {
 
   Future<dynamic> _rpc(String name, [Map<String, Object?> body = const {}]) =>
       _json('/rest/v1/rpc/pingr_$name', body);
+
+  /// Public RPC surface used by feature controllers (polls, presets, devices).
+  /// [name] is the suffix after `pingr_`, e.g. `poll_get` → `pingr_poll_get`.
+  Future<dynamic> rpc(String name, [Map<String, Object?> body = const {}]) {
+    _checkActor(_actor ?? 0);
+    return _rpc(name, body);
+  }
+
+  bool get signedIn => _access != null || _refresh != null;
+
+  /// Live access token. Refreshed lazily by [_ensureToken] before each request.
+  String? get accessToken => _access;
+
+  /// WSS endpoint of the project's Realtime service, authenticated by apikey.
+  String? get realtimeUrl {
+    if (!signedIn) return null;
+    final host = config.url.replaceFirst(RegExp(r'^https://'), '');
+    return 'wss://$host/realtime/v1/websocket'
+        '?apikey=${Uri.encodeQueryComponent(config.publicKey)}'
+        '&vsn=1.0.0';
+  }
+
+  /// Opens a Realtime socket. Decoded frames go to [onMessage]; once the socket
+  /// is up [onReady] receives the sink so the caller can send its `phx_join`
+  /// frame and heartbeats. Cancelling the returned subscription closes it.
+  Future<StreamSubscription<String>> realtime({
+    required void Function(String) onMessage,
+    required void Function(StreamSink<String>) onReady,
+  }) async {
+    final url = realtimeUrl;
+    if (url == null) throw const FormatException('Войдите в облачный профиль');
+    await _ensureToken();
+    final socket = await WebSocket.connect(url);
+    final incoming = StreamController<String>();
+    socket.listen(
+      (data) {
+        if (data is String && !incoming.isClosed) incoming.add(data);
+      },
+      onError: (Object error, StackTrace trace) {
+        if (!incoming.isClosed) incoming.addError(error, trace);
+      },
+      onDone: () {
+        if (!incoming.isClosed) incoming.close();
+      },
+      cancelOnError: false,
+    );
+    onReady(incoming.sink);
+    return _RealtimeSubscription(socket, incoming);
+  }
 
   Future<void> check() async {
     final value = await _json('/rest/v1/rpc/pingr_version', {}, auth: false);
@@ -460,6 +525,7 @@ class CloudStore extends ChatStore {
     String text, {
     String? source,
     int? reply,
+    InlineKeyboard? keyboard,
   }) async {
     _checkActor(actor);
     if (text.trim().isEmpty && source == null) return;
@@ -510,6 +576,7 @@ class CloudStore extends ChatStore {
       'p_nonce': pending.nonce,
       'p_media': path,
       'p_reply': reply,
+      'p_markup': keyboard?.encode(),
     });
     _pending.remove(chat);
   }
@@ -631,6 +698,21 @@ class CloudStore extends ChatStore {
         .toList();
   }
 
+  /// Sends an inline-keyboard callback to the bot behind [chat] and returns
+  /// the id of the message that should keep the press spinner.
+  @override
+  Future<int?> callback(int chat, int actor, int message, String data) async {
+    _checkActor(actor);
+    if (data.isEmpty) throw const FormatException('Пустой callback_data');
+    final result = await _rpc('callback', {
+      'p_chat': chat,
+      'p_message': message,
+      'p_data': data,
+    });
+    if (result is Map) return (result['message'] as num?)?.toInt();
+    return result is num ? result.toInt() : null;
+  }
+
   @override
   Future<void> react(int chat, int actor, int message, String emoji) async {
     _checkActor(actor);
@@ -649,7 +731,7 @@ class CloudStore extends ChatStore {
       await _flushPreferences();
       final value = Map<String, dynamic>.from(await _rpc('preferences') as Map);
       await preferenceCache.acceptRemote(id, value);
-      return cachedPreferences();
+      return await cachedPreferences();
     } catch (_) {
       final doc = await preferenceCache.read(id);
       if (doc != null) return Map<String, dynamic>.from(doc['value'] as Map);
@@ -742,4 +824,37 @@ class CloudFailure extends FormatException {
   final int status;
   final String? code;
   const CloudFailure(this.status, this.code, String message) : super(message);
+}
+
+/// Closes the Realtime socket and its frame buffer on cancel.
+class _RealtimeSubscription implements StreamSubscription<String> {
+  final WebSocket socket;
+  final StreamController<String> incoming;
+  late final StreamSubscription<String> _inner;
+  _RealtimeSubscription(this.socket, this.incoming) {
+    _inner = incoming.stream.listen(null);
+  }
+
+  @override
+  Future<void> cancel() async {
+    await _inner.cancel();
+    if (!incoming.isClosed) await incoming.close();
+    await socket.close();
+  }
+
+  @override
+  void onData(void Function(String data)? handleData) =>
+      _inner.onData(handleData);
+  @override
+  void onError(Function? handleError) => _inner.onError(handleError);
+  @override
+  void onDone(void Function()? handleDone) => _inner.onDone(handleDone);
+  @override
+  void pause([Future<void>? resumeSignal]) => _inner.pause(resumeSignal);
+  @override
+  void resume() => _inner.resume();
+  @override
+  bool get isPaused => _inner.isPaused;
+  @override
+  Future<E> asFuture<E>([E? futureValue]) => _inner.asFuture(futureValue);
 }

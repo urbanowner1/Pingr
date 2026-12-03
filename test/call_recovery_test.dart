@@ -11,6 +11,7 @@ import 'package:pingr/data/store.dart';
 import 'package:pingr/ui/call_overlay.dart';
 import 'package:pingr/ui/theme.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'store_cleanup.dart' show closeStoreAndDelete;
 
 class _Stream implements MediaStream {
   bool released = false;
@@ -55,8 +56,10 @@ void main() {
       final cancel = find.byTooltip('Завершить звонок');
       expect(cancel, findsOneWidget);
       await tester.ensureVisible(cancel);
-      final tooltip = tester.state<TooltipState>(cancel);
-      tooltip.ensureTooltipVisible();
+      final tooltip = tester.widget<Tooltip>(
+        find.ancestor(of: cancel, matching: find.byType(Tooltip)),
+      );
+      expect(tooltip.message, 'Завершить звонок');
       await tester.pump(const Duration(seconds: 1));
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
@@ -172,8 +175,7 @@ void main() {
       expect(api.any((p) => p.endsWith('/pingr_call_start')), isFalse);
       call.dispose();
       session.dispose();
-      await local.db.close();
-      await root.delete(recursive: true);
+      await closeStoreAndDelete(local.db, root);
     },
   );
 }

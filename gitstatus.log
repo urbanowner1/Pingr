@@ -1,0 +1,52 @@
+﻿ D .gitignore
+ D android/.gitignore
+ M lib/data/appearance.dart
+ M lib/data/chat_store.dart
+ M lib/data/cloud_store.dart
+ M lib/data/models.dart
+ M lib/data/store.dart
+ M lib/data/updates.dart
+ M lib/main.dart
+ M lib/ui/bot_buttons.dart
+ M lib/ui/dialog.dart
+ M lib/ui/preference_catalog.dart
+ M lib/ui/search.dart
+ M lib/ui/settings.dart
+ M lib/ui/theme.dart
+ M pubspec.lock
+ M test/bot_credentials_test.dart
+ M test/bot_search_test.dart
+ M test/call_recovery_test.dart
+ M test/settings_flow_test.dart
+ D windows/.gitignore
+ M windows/CMakeLists.txt
+ M windows/flutter/generated_plugin_registrant.cc
+ M windows/flutter/generated_plugin_registrant.h
+ M windows/flutter/generated_plugins.cmake
+?? .dart_tool/
+?? .flutter-plugins-dependencies
+?? analyze.log
+?? analyze.txt
+?? analyze_out.txt
+?? android/app/src/main/java/
+?? android/local.properties
+?? backend/migrations/000_bootstrap_exec_sql.sql
+?? backend/migrations/000_run_once.sql
+?? backend/migrations/006_bot_keyboards.sql
+?? backend/migrations/007_fix_signup_and_send.sql
+?? backend/migrations/008_settings_sync_polls.sql
+?? build.log
+?? build/
+?? config/local.json
+?? gitstatus.log
+?? lib/data/i18n.dart
+?? lib/data/polls.dart
+?? lib/ui/poll_card.dart
+?? run_err.txt
+?? run_out.txt
+?? scripts/find_ref.ps1
+?? scripts/probe_ref.ps1
+?? shots/
+?? test/store_cleanup.dart
+?? test_out.txt
+?? windows/flutter/ephemeral/

@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app_info.dart';
+import '../data/i18n.dart';
 import '../data/session.dart';
 import 'chat_surface.dart';
 import 'device_settings.dart';
@@ -151,9 +152,10 @@ class _SettingsState extends State<SettingsScreen> {
 
   Widget navigation(bool wide) {
     final scheme = Theme.of(context).colorScheme;
+    final names = groupNames(context.s);
     final matches = preferenceSpecs
         .where(
-          (s) => '${s.title} ${s.detail} ${groupNames[s.group]}'
+          (s) => '${s.title} ${s.detail} ${names[s.group]}'
               .toLowerCase()
               .contains(query.toLowerCase()),
         )
@@ -223,10 +225,10 @@ class _SettingsState extends State<SettingsScreen> {
                     vertical: 8,
                   ),
                   leading: _SettingIcon(groupIcons[group]!),
-                  title: Text(groupNames[group]!),
+                  title: Text(groupNames(context.s)[group]!),
                   subtitle: Padding(
                     padding: const EdgeInsets.only(top: 4),
-                    child: Text(groupDetails[group]!),
+                    child: Text(groupDetails(context.s)[group]!),
                   ),
                   trailing: Icon(
                     CupertinoIcons.chevron_right,
@@ -304,7 +306,7 @@ class _SettingsState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: pingrBar(context, title: const Text('Настройки')),
+    appBar: pingrBar(context, title: Text(context.s.settings)),
     body: bounded(
       LayoutBuilder(
         builder: (context, box) {
@@ -347,9 +349,10 @@ class _SearchResults extends StatelessWidget {
   const _SearchResults({required this.query});
   @override
   Widget build(BuildContext context) {
+    final names = groupNames(context.s);
     final matches = preferenceSpecs
         .where(
-          (s) => '${s.title} ${s.detail} ${groupNames[s.group]}'
+          (s) => '${s.title} ${s.detail} ${names[s.group]}'
               .toLowerCase()
               .contains(query.toLowerCase()),
         )
@@ -428,7 +431,7 @@ class PreferencesPage extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
     appBar: pingrBar(
       context,
-      title: Text(groupNames[group]!),
+      title: Text(groupNames(context.s)[group]!),
       actions: [
         action(
           'Сбросить раздел',
@@ -453,12 +456,12 @@ class _PreferencesBody extends StatelessWidget {
         padding: const EdgeInsets.all(24),
         children: [
           Text(
-            groupNames[group]!,
+            groupNames(context.s)[group]!,
             style: Theme.of(context).textTheme.headlineSmall,
           ),
           const SizedBox(height: 6),
           Text(
-            groupDetails[group]!,
+            groupDetails(context.s)[group]!,
             style: Theme.of(context).textTheme.bodySmall,
           ),
           const SizedBox(height: 22),

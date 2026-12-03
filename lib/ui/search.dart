@@ -193,7 +193,7 @@ class _SearchPaneState extends State<SearchPane> {
     final globalPeople = people
         .where((u) => !foundPeers.contains(u.id))
         .toList();
-    return ColoredBox(
+    return Material(
       key: const ValueKey('search-pane'),
       color: Theme.of(context).colorScheme.surfaceContainer,
       child: SafeArea(
