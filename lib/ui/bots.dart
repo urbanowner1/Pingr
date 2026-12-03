@@ -681,21 +681,23 @@ class _BotFatherState extends State<BotFatherScreen> {
     }
   }
 
-  Future<void> start() async {
-    if (busy || started) return;
-    setState(() => started = true);
-    try {
-      await session!.setOption('fatherBotStarted', true);
-    } catch (e) {
-      if (mounted) report(context, e);
-    }
-    if (mounted) command('/start');
+  void start() {
+    if (!busy && !started) command('/start');
   }
 
   void command(String value) {
     if (busy) return;
     final text = value.trim();
     if (text.isEmpty) return;
+    if (!started) {
+      setState(() => started = true);
+      // A local bot menu must respond immediately, even while disk writes queue.
+      unawaited(
+        session!.setOption('fatherBotStarted', true).catchError((Object error) {
+          if (mounted) report(context, error);
+        }),
+      );
+    }
     input.clear();
     say(text, mine: true);
     switch (text.toLowerCase()) {

@@ -75,10 +75,22 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('father-dialog')), findsOneWidget);
       if (find.byKey(const ValueKey('father-start')).evaluate().isNotEmpty) {
-        await tester.tap(find.byKey(const ValueKey('father-start')));
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(const ValueKey('father-start')),
+            matching: find.byType(FilledButton),
+          ),
+        );
         await settleDb(tester);
         await tester.pumpAndSettle();
       }
+      expect(session.option('fatherBotStarted', false), isTrue);
+      expect(
+        session
+            .option<List>('fatherHistory', const [])
+            .any((row) => row['text'] == '/start'),
+        isTrue,
+      );
       await tester.tap(find.byKey(const ValueKey('father-inline-help-')).first);
       await settleDb(tester);
       await tester.pumpAndSettle();
@@ -140,7 +152,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('father-dialog')), findsOneWidget);
       if (find.byKey(const ValueKey('father-start')).evaluate().isNotEmpty) {
-        await tester.tap(find.byKey(const ValueKey('father-start')));
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(const ValueKey('father-start')),
+            matching: find.byType(FilledButton),
+          ),
+        );
         await settleDb(tester);
         await tester.pumpAndSettle();
       }
