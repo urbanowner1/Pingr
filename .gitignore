@@ -30,3 +30,8 @@ windows/flutter/ephemeral/
 **/ephemeral/
 *.user
 *.suo
+analyze.txt
+analyze_out.txt
+run_out.txt
+run_err.txt
+test_out.txt

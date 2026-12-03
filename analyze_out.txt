@@ -1,7 +1,0 @@
-Analyzing Pingr...                                              
-
-warning - Returning a 'Future' without 'await' inside a try block. Try adding an 'await' - lib\data\cloud_store.dart:652:7 - unawaited_return_in_try_block
-warning - Returning a 'Future' without 'await' inside a try block. Try adding an 'await' - lib\data\updates.dart:117:7 - unawaited_return_in_try_block
-  error - The name 'CupertinoPageTransitionsBuilder' isn't a class. Try correcting the name to match an existing class - lib\ui\theme.dart:93:23 - creation_with_non_type
-
-3 issues found. (ran in 7.4s)

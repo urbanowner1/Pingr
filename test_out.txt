@@ -1,6 +1,0 @@
-00:00 +0: loading C:/Users/urbanowner/Desktop/Pingr/test/store_test.dart
-00:00 +0: C:/Users/urbanowner/Desktop/Pingr/test/cloud_test.dart: Configuration rejects privileged keys and URLs that could leak credentials
-00:00 +1: C:/Users/urbanowner/Desktop/Pingr/test/store_test.dart: Два профиля, личные заметки, непрочитанные, файл, цитата и реакция
-00:00 +2: C:/Users/urbanowner/Desktop/Pingr/test/store_test.dart: Два профиля, личные заметки, непрочитанные, файл, цитата и реакция
-00:00 +3: C:/Users/urbanowner/Desktop/Pingr/test/store_test.dart: Два профиля, личные заметки, непрочитанные, файл, цитата и реакция
-00:04 +4: All tests passed!
