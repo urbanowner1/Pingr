@@ -277,8 +277,7 @@ class _BotFatherState extends State<BotFatherScreen> {
 
   void bottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && scroll.hasClients)
-        scroll.jumpTo(scroll.position.maxScrollExtent);
+      if (mounted && scroll.hasClients) scroll.jumpTo(0);
     });
   }
 
@@ -840,12 +839,18 @@ class _BotFatherState extends State<BotFatherScreen> {
             child: LayoutBuilder(
               builder: (_, box) => ListView.builder(
                 controller: scroll,
+                reverse: true,
                 padding: const EdgeInsets.all(14),
                 itemCount: history.length,
-                itemBuilder: (_, i) => MotionEntry(
-                  key: ValueKey('father-entry-${history[i]['at']}-$i'),
-                  child: line(history[i], box.maxWidth),
-                ),
+                itemBuilder: (_, i) {
+                  final index = history.length - 1 - i;
+                  return MotionEntry(
+                    key: ValueKey(
+                      'father-entry-${history[index]['at']}-$index',
+                    ),
+                    child: line(history[index], box.maxWidth),
+                  );
+                },
               ),
             ),
           ),
