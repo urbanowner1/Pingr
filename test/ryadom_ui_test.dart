@@ -64,7 +64,6 @@ void main() {
       await tester.tap(find.text('Старт'));
       await tester.tap(find.text('Старт'));
       await settleDb(tester);
-      await tester.pumpAndSettle();
       final messages = await tester.runAsync(
         () => store.messages(chat.id, session.active!.id),
       );
