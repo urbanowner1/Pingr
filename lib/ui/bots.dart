@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../data/cloud_store.dart';
+import '../data/bot_credentials.dart';
+import '../data/saved_sessions.dart';
 import '../data/session.dart';
 import '../data/models.dart';
 import '../data/search_target.dart';
@@ -44,6 +46,147 @@ class _BotFatherState extends State<BotFatherScreen> {
   final scroll = ScrollController();
   final history = <Map<String, dynamic>>[];
   bool initialized = false;
+  Map<String, dynamic>? connectionBot;
+  String? connectionToken;
+  int credentialGeneration = 0;
+  BotCredentials? get credentials {
+    final s = session, store = cloud;
+    if (s == null || store == null || owner == null) return null;
+    return BotCredentials(
+      s.credentialVault ?? const SystemCredentialVault(),
+      store.config.url,
+      owner!,
+    );
+  }
+
+  bool get currentOwner => mounted && session?.active?.id == owner;
+
+  Future<void> connection(Map<String, dynamic> bot, {String? token}) async {
+    final storage = credentials;
+    if (storage == null || !currentOwner) return;
+    final generation = ++credentialGeneration;
+    String? saved;
+    try {
+      if (token != null) await storage.save(bot['id'] as int, token);
+      saved = token ?? await storage.read(bot['id'] as int);
+    } catch (e) {
+      if (currentOwner)
+        report(
+          context,
+          'Не удалось сохранить токен в защищённом хранилище устройства',
+        );
+      saved = token;
+    }
+    if (!currentOwner || generation != credentialGeneration) return;
+    setState(() {
+      connectionBot = safeBot(bot);
+      connectionToken = saved;
+    });
+    await session!.setOption('fatherConnection', safeBot(bot));
+  }
+
+  Future<void> importToken() async {
+    final bot = connectionBot;
+    if (bot == null) return;
+    final controller = TextEditingController();
+    final form = GlobalKey<FormState>();
+    final value = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Сохранить существующий токен'),
+        content: Form(
+          key: form,
+          child: TextFormField(
+            controller: controller,
+            autocorrect: false,
+            decoration: const InputDecoration(labelText: 'Токен PingrFather'),
+            validator: (v) =>
+                RegExp(r'^[a-f0-9]{64}$').hasMatch((v ?? '').trim())
+                ? null
+                : 'Нужны 64 символа 0–9, a–f',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (form.currentState!.validate())
+                Navigator.pop(ctx, controller.text.trim());
+            },
+            child: const Text('Сохранить'),
+          ),
+        ],
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    controller.dispose();
+    if (value != null && currentOwner) await connection(bot, token: value);
+  }
+
+  Widget connectionCard() {
+    final bot = connectionBot, store = cloud;
+    if (bot == null || store == null || !currentOwner) {
+      return const SizedBox.shrink();
+    }
+    final url = botApiUrl(store.config.url);
+    return Container(
+      key: const ValueKey('father-credentials'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      color: Theme.of(context).colorScheme.surfaceContainer,
+      constraints: const BoxConstraints(maxHeight: 210),
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Подключение @${bot['username']}',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 4),
+            SelectableText('URL: $url', style: const TextStyle(fontSize: 12)),
+            const SizedBox(height: 6),
+            if (connectionToken != null)
+              SelectableText(
+                'Токен: $connectionToken',
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+              )
+            else
+              const Text(
+                'Этот токен ещё не сохранён на устройстве. Вставь имеющийся или выдай новый.',
+                style: TextStyle(fontSize: 12),
+              ),
+            Wrap(
+              spacing: 8,
+              children: [
+                TextButton(
+                  onPressed: () => copy(url, 'URL'),
+                  child: const Text('Копировать URL'),
+                ),
+                if (connectionToken != null)
+                  TextButton(
+                    onPressed: () => copy(connectionToken!, 'Токен'),
+                    child: const Text('Копировать токен'),
+                  ),
+                TextButton(
+                  onPressed: importToken,
+                  child: Text(
+                    connectionToken == null
+                        ? 'Сохранить токен'
+                        : 'Заменить сохранённый',
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   int? owner;
   Session? session;
   static const actions = [
@@ -114,6 +257,9 @@ class _BotFatherState extends State<BotFatherScreen> {
     );
     persist();
     bottom();
+    final last = session!.option<Map>('fatherConnection', const {});
+    if (last['id'] is int)
+      unawaited(connection(Map<String, dynamic>.from(last)));
   }
 
   void persist() {
@@ -158,6 +304,7 @@ class _BotFatherState extends State<BotFatherScreen> {
   List<Map<String, dynamic>> botButtons(Map<String, dynamic> bot) => [
     button('open', 'Открыть чат', bot),
     button('manage', 'Управление', bot),
+    button('credentials', 'URL и токен', bot),
   ];
   Future<void> inline(Map<String, dynamic> action) async {
     if (busy) return;
@@ -190,6 +337,8 @@ class _BotFatherState extends State<BotFatherScreen> {
               ),
             ],
           );
+      case 'credentials':
+        if (bot != null) await connection(bot);
       case 'url':
         await issued(null);
       case 'token':
@@ -235,7 +384,7 @@ class _BotFatherState extends State<BotFatherScreen> {
           bots = value;
           status = bots.isEmpty
               ? 'Ботов пока нет. Нажми «Создать бота».'
-              : 'Твои боты. URL можно скопировать снова, токен показывается только при выдаче. Для старого бота выбери «Перевыпустить токен» — он перейдёт на новый API.';
+              : 'Твои боты. Нажми «URL и токен»: реквизиты останутся видны над полем ввода. Токены сохраняются в защищённом хранилище этого устройства.';
         });
       if (mounted) {
         say(status, buttons: bots.isEmpty ? actions : const []);
@@ -271,6 +420,12 @@ class _BotFatherState extends State<BotFatherScreen> {
     final store = cloud;
     if (store == null) return;
     final url = botApiUrl(store.config.url), token = value?['token'] as String?;
+    if (value != null && token != null) {
+      final id = value['id'];
+      final matches = bots.where((b) => b['id'] == id);
+      await connection(matches.isEmpty ? value : matches.first, token: token);
+      if (!currentOwner) return;
+    }
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -294,7 +449,7 @@ class _BotFatherState extends State<BotFatherScreen> {
                 ),
                 if (token != null) ...[
                   const SizedBox(height: 14),
-                  const Text('Токен · сохрани сейчас'),
+                  const Text('Токен бота'),
                   const SizedBox(height: 8),
                   SelectableText(
                     token,
@@ -306,7 +461,7 @@ class _BotFatherState extends State<BotFatherScreen> {
                     label: const Text('Скопировать токен'),
                   ),
                   const Text(
-                    'Повторно показать этот токен нельзя. Не публикуй его и не отправляй в переписку.',
+                    'Токен доступен в панели подключения и хранится только на этом устройстве. Не публикуй его. На другом устройстве вставь его вручную или перевыпусти.',
                   ),
                 ],
                 const SizedBox(height: 14),
@@ -456,7 +611,7 @@ class _BotFatherState extends State<BotFatherScreen> {
         await cloud!.featureRpc('bot_token', {'p_bot': bot['id']}) as Map,
       );
       if (mounted) {
-        await issued(result);
+        await issued({...bot, ...result});
         if (mounted) await list();
       }
     } catch (e) {
@@ -668,6 +823,7 @@ class _BotFatherState extends State<BotFatherScreen> {
     body: SafeArea(
       child: Column(
         children: [
+          connectionCard(),
           if (busy) const LinearProgressIndicator(minHeight: 2),
           Expanded(
             child: LayoutBuilder(

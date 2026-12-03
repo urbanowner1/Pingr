@@ -9,6 +9,7 @@ on:
       - 'backend/**'
       - 'supabase/**'
       - 'examples/python-bot/**'
+      - 'examples/random-bot/**'
       - 'scripts/**'
       - 'config/example.json'
       - 'android/**'
@@ -40,6 +41,8 @@ jobs:
         working-directory: backend
       - run: npm test
         working-directory: backend
+      - name: Test random bot
+        run: python3 -m unittest discover -s examples/random-bot -p 'test_random_bot.py'
       - name: Test Python bot example
         run: python3 -m unittest discover -s examples/python-bot -p 'test_bot.py'
       - uses: denoland/setup-deno@v2
