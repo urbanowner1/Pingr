@@ -726,7 +726,9 @@ class _BotFatherState extends State<BotFatherScreen> {
   Widget line(Map<String, dynamic> message, double width) {
     final mine = message['mine'] == true,
         scheme = Theme.of(context).colorScheme;
-    final buttons = (message['buttons'] as List).cast<Map<String, dynamic>>();
+    final buttons = started
+        ? (message['buttons'] as List).cast<Map<String, dynamic>>()
+        : const <Map<String, dynamic>>[];
     final time = DateTime.fromMillisecondsSinceEpoch(message['at'] as int);
     final maximum = min(600.0, width * .9);
     final measure = TextPainter(

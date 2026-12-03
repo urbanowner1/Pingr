@@ -124,21 +124,6 @@ ThemeData pingrTheme(
         height: 1.4,
       ),
     ),
-    iconButtonTheme: IconButtonThemeData(
-      style: ButtonStyle(
-        animationDuration: const Duration(milliseconds: 160),
-        shape: WidgetStatePropertyAll(
-          RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
-        ),
-        overlayColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.pressed)
-              ? scheme.primary.withValues(alpha: .16)
-              : states.contains(WidgetState.hovered)
-              ? scheme.primary.withValues(alpha: .07)
-              : null,
-        ),
-      ),
-    ),
     appBarTheme: AppBarTheme(
       backgroundColor: scheme.surfaceContainer,
       foregroundColor: scheme.onSurface,
@@ -207,12 +192,26 @@ ThemeData pingrTheme(
       ),
     ),
     iconButtonTheme: IconButtonThemeData(
-      style: IconButton.styleFrom(
-        minimumSize: const Size(42, 42),
-        iconSize: 21,
-        foregroundColor: scheme.onSurfaceVariant,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ),
+      style:
+          IconButton.styleFrom(
+            minimumSize: const Size(42, 42),
+            iconSize: 21,
+            foregroundColor: scheme.onSurfaceVariant,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(13),
+            ),
+          ).copyWith(
+            animationDuration: a.animations
+                ? const Duration(milliseconds: 160)
+                : Duration.zero,
+            overlayColor: WidgetStateProperty.resolveWith(
+              (states) => states.contains(WidgetState.pressed)
+                  ? scheme.primary.withValues(alpha: .16)
+                  : states.contains(WidgetState.hovered)
+                  ? scheme.primary.withValues(alpha: .07)
+                  : null,
+            ),
+          ),
     ),
     listTileTheme: ListTileThemeData(
       contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 5),
