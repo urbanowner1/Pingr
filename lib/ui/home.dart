@@ -8,6 +8,7 @@ import 'auth.dart';
 import 'dialog.dart';
 import 'settings.dart';
 import 'shared.dart';
+import 'motion.dart';
 import 'search.dart';
 import '../data/search_target.dart';
 import 'bots.dart';
@@ -317,113 +318,128 @@ class _HomeState extends State<HomeScreen> {
         a.showTyping && !chat.isSelf && session.typing(chat.peerId, chat.id);
     return Padding(
       padding: const EdgeInsets.only(bottom: 5),
-      child: Material(
-        color: active
-            ? scheme.primaryContainer
-            : chat.isSelf
-            ? scheme.primary.withValues(alpha: .055)
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(session.appearance.card),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => open(chat),
-          onLongPress: () => chooseFolder(chat, session),
-          onSecondaryTap: () => chooseFolder(chat, session),
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: a.rowPadding,
-            ),
-            child: Row(
-              children: [
-                if (a.showAvatars) ...[
-                  Avatar(
-                    saved: chat.isSelf,
-                    user: users[chat.peerId],
-                    size: a.avatarSize,
-                    online:
-                        a.showPresence &&
-                        !chat.isSelf &&
-                        !chat.isBot &&
-                        session.online(chat.peerId),
-                  ),
-                  const SizedBox(width: 13),
-                ],
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              chat.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          if (chat.isBot || users[chat.peerId]?.isBot == true)
-                            const BotBadge(),
-                          if (chat.isSelf)
-                            Icon(
-                              CupertinoIcons.pin,
-                              size: 13,
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          if (a.showBadges &&
-                              !chat.isSelf &&
-                              (chat.unread > 0 ||
-                                  session.manualUnread(chat.id)) &&
-                              !active)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 3,
-                              ),
-                              constraints: const BoxConstraints(minWidth: 21),
-                              decoration: BoxDecoration(
-                                color: scheme.primary,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
+      child: AnimatedContainer(
+        duration: motionDuration(context, 180),
+        decoration: BoxDecoration(
+          color: active
+              ? scheme.primaryContainer
+              : chat.isSelf
+              ? scheme.primary.withValues(alpha: .055)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(session.appearance.card),
+          border: Border.all(
+            color: active
+                ? scheme.primary.withValues(alpha: .18)
+                : Colors.transparent,
+            width: .7,
+          ),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(session.appearance.card),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => open(chat),
+            onLongPress: () => chooseFolder(chat, session),
+            onSecondaryTap: () => chooseFolder(chat, session),
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: a.rowPadding,
+              ),
+              child: Row(
+                children: [
+                  if (a.showAvatars) ...[
+                    Avatar(
+                      saved: chat.isSelf,
+                      user: users[chat.peerId],
+                      size: a.avatarSize,
+                      online:
+                          a.showPresence &&
+                          !chat.isSelf &&
+                          !chat.isBot &&
+                          session.online(chat.peerId),
+                    ),
+                    const SizedBox(width: 13),
+                  ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
                               child: Text(
-                                '${chat.unread > 0 ? chat.unread : 1}',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  color: scheme.onPrimary,
-                                  fontSize: 10,
+                                chat.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 14,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
                             ),
-                        ],
-                      ),
-                      if (a.showPreview) const SizedBox(height: 6),
-                      if (a.showPreview)
-                        EmojiText(
-                          session.draft(session.active!.id, chat.id).isNotEmpty
-                              ? 'Черновик: ${session.draft(session.active!.id, chat.id)}'
-                              : typing
-                              ? 'Печатает…'
-                              : chat.preview.isEmpty
-                              ? (chat.isSelf
-                                    ? 'Заметки, код и файлы'
-                                    : 'Начните переписку')
-                              : stickerLabel(chat.preview),
-                          maxLines: a.previewLines,
-                          overflow: TextOverflow.ellipsis,
-                          size: 12,
-                          color: typing
-                              ? scheme.primary
-                              : scheme.onSurfaceVariant,
+                            if (chat.isBot || users[chat.peerId]?.isBot == true)
+                              const BotBadge(),
+                            if (chat.isSelf)
+                              Icon(
+                                CupertinoIcons.pin,
+                                size: 13,
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            if (a.showBadges &&
+                                !chat.isSelf &&
+                                (chat.unread > 0 ||
+                                    session.manualUnread(chat.id)) &&
+                                !active)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 3,
+                                ),
+                                constraints: const BoxConstraints(minWidth: 21),
+                                decoration: BoxDecoration(
+                                  color: scheme.primary,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  '${chat.unread > 0 ? chat.unread : 1}',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: scheme.onPrimary,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
-                    ],
+                        if (a.showPreview) const SizedBox(height: 6),
+                        if (a.showPreview)
+                          EmojiText(
+                            session
+                                    .draft(session.active!.id, chat.id)
+                                    .isNotEmpty
+                                ? 'Черновик: ${session.draft(session.active!.id, chat.id)}'
+                                : typing
+                                ? 'Печатает…'
+                                : chat.preview.isEmpty
+                                ? (chat.isSelf
+                                      ? 'Заметки, код и файлы'
+                                      : 'Начните переписку')
+                                : stickerLabel(chat.preview),
+                            maxLines: a.previewLines,
+                            overflow: TextOverflow.ellipsis,
+                            size: 12,
+                            color: typing
+                                ? scheme.primary
+                                : scheme.onSurfaceVariant,
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -458,7 +474,7 @@ class _HomeState extends State<HomeScreen> {
                 const PingrMark(size: 32),
                 const SizedBox(width: 10),
                 const Text(
-                  'Pingr',
+                  'Ryadom',
                   style: TextStyle(
                     fontSize: 23,
                     fontWeight: FontWeight.w700,
@@ -687,42 +703,51 @@ class _HomeState extends State<HomeScreen> {
                         width: session.appearance.sidebarWidth
                             .clamp(280, box.maxWidth * .45)
                             .toDouble(),
-                        child: chatList(session),
+                        child: MotionSwitcher(
+                          child: KeyedSubtree(
+                            key: ValueKey(searching),
+                            child: chatList(session),
+                          ),
+                        ),
                       ),
                       VerticalDivider(width: 1, color: scheme.outlineVariant),
                       Expanded(
-                        child: fatherSelected
-                            ? BotFatherScreen(
-                                key: ValueKey('father-${session.active?.id}'),
-                                embedded: true,
-                                onClose: () =>
-                                    setState(() => fatherSelected = false),
-                                onOpenBot: openUser,
-                              )
-                            : selected == null
-                            ? EmptyState(
-                                icon: CupertinoIcons.chat_bubble_2,
-                                title: 'Выберите диалог',
-                                detail:
-                                    'Откройте «Избранное», чтобы сохранить заметку или файл.',
-                                child: saved == null
-                                    ? null
-                                    : FilledButton.tonalIcon(
-                                        onPressed: () => open(saved),
-                                        icon: const Icon(
-                                          CupertinoIcons.bookmark,
-                                          size: 17,
+                        child: MotionSwitcher(
+                          child: fatherSelected
+                              ? BotFatherScreen(
+                                  key: ValueKey('father-${session.active?.id}'),
+                                  embedded: true,
+                                  onClose: () =>
+                                      setState(() => fatherSelected = false),
+                                  onOpenBot: openUser,
+                                )
+                              : selected == null
+                              ? EmptyState(
+                                  icon: CupertinoIcons.chat_bubble_2,
+                                  title: 'Выберите диалог',
+                                  detail:
+                                      'Откройте «Избранное», чтобы сохранить заметку или файл.',
+                                  child: saved == null
+                                      ? null
+                                      : FilledButton.tonalIcon(
+                                          onPressed: () => open(saved),
+                                          icon: const Icon(
+                                            CupertinoIcons.bookmark,
+                                            size: 17,
+                                          ),
+                                          label: const Text(
+                                            'Открыть Избранное',
+                                          ),
                                         ),
-                                        label: const Text('Открыть Избранное'),
-                                      ),
-                              )
-                            : DialogScreen(
-                                key: ValueKey(selected!.id),
-                                chat: selected!,
-                                peer: users[selected!.peerId],
-                                embedded: true,
-                                onChanged: refresh,
-                              ),
+                                )
+                              : DialogScreen(
+                                  key: ValueKey(selected!.id),
+                                  chat: selected!,
+                                  peer: users[selected!.peerId],
+                                  embedded: true,
+                                  onChanged: refresh,
+                                ),
+                        ),
                       ),
                     ],
                   ),

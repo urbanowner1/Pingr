@@ -36,13 +36,13 @@ ThemeData pingrTheme(
       onPrimaryContainer: dark
           ? const Color(0xFFBAD5FF)
           : const Color(0xFF1753A6),
-      surface: dark ? const Color(0xFF0D131E) : const Color(0xFFF5F7FC),
+      surface: dark ? const Color(0xFF0D141D) : const Color(0xFFF4F7FB),
       surfaceContainerLowest: dark ? const Color(0xFF101722) : Colors.white,
-      surfaceContainer: dark ? const Color(0xFF151E2C) : Colors.white,
+      surfaceContainer: dark ? const Color(0xFF15202E) : Colors.white,
       surfaceContainerHigh: dark
-          ? const Color(0xFF1A2535)
+          ? const Color(0xFF1B2A3A)
           : const Color(0xFFEDF2FA),
-      surfaceContainerHighest: dark ? const Color(0xFF263449) : Colors.white,
+      surfaceContainerHighest: dark ? const Color(0xFF243548) : Colors.white,
       onSurface: dark ? const Color(0xFFF0F4FC) : const Color(0xFF192539),
       onSurfaceVariant: dark
           ? const Color(0xFF97A7BD)
@@ -122,6 +122,21 @@ ThemeData pingrTheme(
         fontSize: 12,
         color: scheme.onSurfaceVariant,
         height: 1.4,
+      ),
+    ),
+    iconButtonTheme: IconButtonThemeData(
+      style: ButtonStyle(
+        animationDuration: const Duration(milliseconds: 160),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+        ),
+        overlayColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.pressed)
+              ? scheme.primary.withValues(alpha: .16)
+              : states.contains(WidgetState.hovered)
+              ? scheme.primary.withValues(alpha: .07)
+              : null,
+        ),
       ),
     ),
     appBarTheme: AppBarTheme(

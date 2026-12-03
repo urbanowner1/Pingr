@@ -7,6 +7,8 @@ import 'chat_surface.dart';
 import 'device_settings.dart';
 import 'preference_catalog.dart';
 import 'shared.dart';
+import 'brand_footer.dart';
+import 'motion.dart';
 
 Future<void> _persist(BuildContext context) async {
   try {
@@ -263,7 +265,7 @@ class _SettingsState extends State<SettingsScreen> {
                 const Divider(indent: 56),
                 ListTile(
                   leading: const Icon(CupertinoIcons.info_circle),
-                  title: const Text('О Pingr'),
+                  title: const Text('О Ryadom / Рядом'),
                   subtitle: const Text(
                     'Версия $pingrVersion · сборка $pingrBuild',
                   ),
@@ -290,11 +292,12 @@ class _SettingsState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 14),
           Text(
-            '${preferenceSpecs.length} настроек · Pingr $pingrVersion',
+            '${preferenceSpecs.length} настроек · Ryadom $pingrVersion',
             textAlign: TextAlign.center,
             style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 11),
           ),
         ],
+        const BrandFooter(),
       ],
     );
   }
@@ -312,14 +315,23 @@ class _SettingsState extends State<SettingsScreen> {
               SizedBox(width: 320, child: navigation(true)),
               const VerticalDivider(width: 1),
               Expanded(
-                child: query.isNotEmpty
-                    ? _SearchResults(query: query)
-                    : selected == null
-                    ? _SettingsWelcome(
-                        onOpen: () =>
-                            setState(() => selected = PreferenceGroup.look),
-                      )
-                    : _PreferencesBody(group: selected!),
+                child: MotionSwitcher(
+                  child: KeyedSubtree(
+                    key: ValueKey(
+                      query.isNotEmpty
+                          ? "settings-search"
+                          : selected?.name ?? "settings-welcome",
+                    ),
+                    child: query.isNotEmpty
+                        ? _SearchResults(query: query)
+                        : selected == null
+                        ? _SettingsWelcome(
+                            onOpen: () =>
+                                setState(() => selected = PreferenceGroup.look),
+                          )
+                        : _PreferencesBody(group: selected!),
+                  ),
+                ),
               ),
             ],
           );
@@ -377,7 +389,7 @@ class _SettingsWelcome extends StatelessWidget {
             const PingrMark(size: 54),
             const SizedBox(height: 22),
             Text(
-              'Ваш Pingr. Ваш стиль.',
+              'Всегда рядом. В твоём стиле.',
               style: Theme.of(context).textTheme.headlineMedium,
               textAlign: TextAlign.center,
             ),
@@ -884,7 +896,7 @@ class _AboutPingr extends StatelessWidget {
   const _AboutPingr();
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: pingrBar(context, title: const Text('О Pingr')),
+    appBar: pingrBar(context, title: const Text('О Ryadom / Рядом')),
     body: bounded(
       ListView(
         padding: const EdgeInsets.all(24),
@@ -892,7 +904,7 @@ class _AboutPingr extends StatelessWidget {
           const Center(child: PingrMark(size: 68)),
           const SizedBox(height: 20),
           Text(
-            'Pingr $pingrVersion',
+            'Ryadom $pingrVersion',
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.headlineMedium,
           ),
@@ -914,6 +926,11 @@ class _AboutPingr extends StatelessWidget {
                   title: Text('Соавтор'),
                   subtitle: Text('ChatGPT · OpenAI'),
                 ),
+                Divider(indent: 20, endIndent: 20),
+                ListTile(
+                  title: Text('Дизайн сайта'),
+                  subtitle: Text('Gemini · Google'),
+                ),
               ],
             ),
           ),
@@ -923,16 +940,17 @@ class _AboutPingr extends StatelessWidget {
               leading: const Icon(CupertinoIcons.doc_text),
               title: const Text('Лицензии · MIT'),
               subtitle: const Text(
-                'Код Pingr — MIT; Apple Emoji и зависимости — на отдельных условиях.',
+                'Код Ryadom — MIT; Apple Emoji и зависимости — на отдельных условиях.',
               ),
               trailing: const Icon(CupertinoIcons.chevron_right, size: 14),
               onTap: () => showLicensePage(
                 context: context,
-                applicationName: 'Pingr',
+                applicationName: 'Ryadom',
                 applicationVersion: '$pingrVersion ($pingrBuild)',
               ),
             ),
           ),
+          const BrandFooter(),
           const SizedBox(height: 20),
           Text(
             'Прототип требует интернет. Обновление сообщений происходит примерно раз в 3 секунды. Push-уведомления и сквозное шифрование пока не реализованы.',

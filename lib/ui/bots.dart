@@ -12,6 +12,8 @@ import '../data/models.dart';
 import '../data/search_target.dart';
 import 'dialog.dart';
 import 'shared.dart';
+import 'bot_buttons.dart';
+import 'motion.dart';
 
 // Kept for older source integrations. Bot tokens are now generated on the server.
 String newBotKey() {
@@ -46,6 +48,7 @@ class _BotFatherState extends State<BotFatherScreen> {
   final scroll = ScrollController();
   final history = <Map<String, dynamic>>[];
   bool initialized = false;
+  bool started = false;
   Map<String, dynamic>? connectionBot;
   String? connectionToken;
   int credentialGeneration = 0;
@@ -216,6 +219,7 @@ class _BotFatherState extends State<BotFatherScreen> {
     initialized = true;
     session = Scope.of(context);
     owner = session!.active?.id;
+    started = session!.option('fatherBotStarted', false);
     final saved = session!.option<List>('fatherHistory', const []);
     for (final raw in saved.take(100)) {
       if (raw is Map && raw['text'] is String && raw['mine'] is bool) {
@@ -245,12 +249,13 @@ class _BotFatherState extends State<BotFatherScreen> {
         });
       }
     }
+    started = started || history.any((message) => message['mine'] == true);
     if (history.isEmpty)
       history.add({
         'mine': false,
         'text': status,
         'at': DateTime.now().millisecondsSinceEpoch,
-        'buttons': actions,
+        'buttons': started ? actions : const <Map<String, dynamic>>[],
       });
     unawaited(
       session!.setOption('fatherStarted', true).catchError((Object _) {}),
@@ -305,6 +310,7 @@ class _BotFatherState extends State<BotFatherScreen> {
     button('open', 'Открыть чат', bot),
     button('manage', 'Управление', bot),
     button('credentials', 'URL и токен', bot),
+    button('home', '← Назад'),
   ];
   Future<void> inline(Map<String, dynamic> action) async {
     if (busy) return;
@@ -312,6 +318,8 @@ class _BotFatherState extends State<BotFatherScreen> {
         ? Map<String, dynamic>.from(action['bot'] as Map)
         : null;
     switch (action['action']) {
+      case 'home':
+        say('Что сделаем?', buttons: actions);
       case 'new':
         command('/newbot');
       case 'list':
@@ -335,6 +343,7 @@ class _BotFatherState extends State<BotFatherScreen> {
                 bot['enabled'] == true ? 'Выключить' : 'Включить',
                 bot,
               ),
+              button('list', '← Назад'),
             ],
           );
       case 'credentials':
@@ -351,7 +360,7 @@ class _BotFatherState extends State<BotFatherScreen> {
   List<Map<String, dynamic>> bots = [];
   bool busy = false;
   static const welcome =
-      'Привет! Я PingrFather. Создам бота и выдам URL Pingr Bot API и токен. Python-бот получает сообщения сам — свой HTTP-сервер и домен не нужны.\n\n/newbot — создать бота\n/mybots — мои боты\n/help — документация';
+      'Привет! Я PingrFather. Создам бота и выдам URL Ryadom Bot API и токен. Python-бот получает сообщения сам — свой HTTP-сервер и домен не нужны.\n\n/newbot — создать бота\n/mybots — мои боты\n/help — документация';
   String status = welcome;
   CloudStore? get cloud {
     final store = Scope.of(context).store;
@@ -430,7 +439,7 @@ class _BotFatherState extends State<BotFatherScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(
-          token == null ? 'URL Pingr Bot API' : 'Бот готов к подключению',
+          token == null ? 'URL Ryadom Bot API' : 'Бот готов к подключению',
         ),
         content: SizedBox(
           width: 440,
@@ -439,7 +448,7 @@ class _BotFatherState extends State<BotFatherScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('URL выдаётся Pingr автоматически:'),
+                const Text('URL выдаётся Ryadom автоматически:'),
                 const SizedBox(height: 8),
                 SelectableText(url),
                 TextButton.icon(
@@ -673,6 +682,17 @@ class _BotFatherState extends State<BotFatherScreen> {
     }
   }
 
+  Future<void> start() async {
+    if (busy || started) return;
+    setState(() => started = true);
+    try {
+      await session!.setOption('fatherBotStarted', true);
+    } catch (e) {
+      if (mounted) report(context, e);
+    }
+    if (mounted) command('/start');
+  }
+
   void command(String value) {
     if (busy) return;
     final text = value.trim();
@@ -747,27 +767,16 @@ class _BotFatherState extends State<BotFatherScreen> {
             ),
             if (buttons.isNotEmpty) ...[
               const SizedBox(height: 10),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   for (final action in buttons)
-                    OutlinedButton(
+                    BotInlineButton(
                       key: ValueKey(
                         'father-inline-${action['action']}-${(action['bot'] as Map?)?['id'] ?? ''}',
                       ),
+                      label: action['label'] as String,
                       onPressed: busy ? null : () => inline(action),
-                      style: OutlinedButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        foregroundColor: scheme.primary,
-                        side: BorderSide(
-                          color: scheme.primary.withValues(alpha: .35),
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                      child: Text(action['label'] as String),
                     ),
                 ],
               ),
@@ -831,39 +840,48 @@ class _BotFatherState extends State<BotFatherScreen> {
                 controller: scroll,
                 padding: const EdgeInsets.all(14),
                 itemCount: history.length,
-                itemBuilder: (_, i) => line(history[i], box.maxWidth),
+                itemBuilder: (_, i) => MotionEntry(
+                  key: ValueKey('father-entry-${history[i]['at']}-$i'),
+                  child: line(history[i], box.maxWidth),
+                ),
               ),
             ),
           ),
           const Divider(height: 1),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Expanded(
-                  child: TextField(
-                    key: const ValueKey('father-input'),
-                    controller: input,
-                    enabled: !busy,
-                    minLines: 1,
-                    maxLines: 4,
-                    textInputAction: TextInputAction.send,
-                    decoration: const InputDecoration(
-                      hintText: 'Сообщение или команда',
+          if (!started)
+            BotStartBar(
+              key: const ValueKey('father-start'),
+              onStart: busy ? null : start,
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: TextField(
+                      key: const ValueKey('father-input'),
+                      controller: input,
+                      enabled: !busy,
+                      minLines: 1,
+                      maxLines: 4,
+                      textInputAction: TextInputAction.send,
+                      decoration: const InputDecoration(
+                        hintText: 'Сообщение или команда',
+                      ),
+                      onSubmitted: command,
                     ),
-                    onSubmitted: command,
                   ),
-                ),
-                const SizedBox(width: 8),
-                IconButton.filled(
-                  tooltip: 'Отправить команду',
-                  onPressed: busy ? null : () => command(input.text),
-                  icon: const Icon(CupertinoIcons.paperplane),
-                ),
-              ],
+                  const SizedBox(width: 8),
+                  IconButton.filled(
+                    tooltip: 'Отправить команду',
+                    onPressed: busy ? null : () => command(input.text),
+                    icon: const Icon(CupertinoIcons.paperplane),
+                  ),
+                ],
+              ),
             ),
-          ),
         ],
       ),
     ),

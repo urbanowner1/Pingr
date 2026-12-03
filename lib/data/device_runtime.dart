@@ -100,14 +100,14 @@ class AppServices extends ChangeNotifier with WindowListener, TrayListener {
       )).buffer.asUint8List(),
     );
     await trayManager.setIcon(file.path);
-    await trayManager.setToolTip('Pingr');
+    await trayManager.setToolTip('Ryadom');
     await trayManager.setContextMenu(
       Menu(
         items: [
-          MenuItem(key: 'open', label: 'Открыть Pingr'),
+          MenuItem(key: 'open', label: 'Открыть Ryadom'),
           MenuItem(key: 'lock', label: 'Заблокировать'),
           MenuItem.separator(),
-          MenuItem(key: 'quit', label: 'Выйти из Pingr'),
+          MenuItem(key: 'quit', label: 'Выйти из Ryadom'),
         ],
       ),
     );
@@ -212,7 +212,7 @@ class AppServices extends ChangeNotifier with WindowListener, TrayListener {
       _notifiedCall = id;
       unawaited(
         notifications
-            .show(session.active!.id, calls.chat!, 'Pingr', call: true)
+            .show(session.active!.id, calls.chat!, 'Ryadom', call: true)
             .catchError((Object _) {}),
       );
     }

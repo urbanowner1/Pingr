@@ -134,7 +134,7 @@ class CallController extends ChangeNotifier {
       }),
       attempt,
       _releaseStream,
-      'Микрофон не ответил. Проверьте доступ Pingr к микрофону в настройках системы и повторите звонок.',
+      'Микрофон не ответил. Проверьте доступ Ryadom к микрофону в настройках системы и повторите звонок.',
     );
     _check(attempt);
     final ice = <Map<String, dynamic>>[

@@ -90,10 +90,10 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "dev.pingr" "\0"
-            VALUE "FileDescription", "pingr" "\0"
+            VALUE "FileDescription", "Ryadom" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "pingr" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 dev.pingr. All rights reserved." "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 urbanowner1 and contributors. MIT License." "\0"
             VALUE "OriginalFilename", "pingr.exe" "\0"
             VALUE "ProductName", "pingr" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"

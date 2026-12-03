@@ -2,14 +2,14 @@
 
 [Setup]
 AppId=Pingr.LocalMessenger
-AppName=Pingr
+AppName=Ryadom
 AppVersion={#PingrVersion}
-AppVerName=Pingr {#PingrVersion}
+AppVerName=Ryadom {#PingrVersion}
 AppPublisher=urbanowner1
 AppComments=Co-author ChatGPT (OpenAI)
 DefaultDirName={localappdata}\Programs\Pingr
 UsePreviousAppDir=yes
-DefaultGroupName=Pingr
+DefaultGroupName=Ryadom
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -31,10 +31,13 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 Source: "..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\Pingr"; Filename: "{app}\pingr.exe"; AppUserModelID: "com.teamurban.pingr"
+Name: "{group}\Ryadom"; Filename: "{app}\pingr.exe"; AppUserModelID: "com.teamurban.pingr"
+
+[InstallDelete]
+Type: files; Name: "{group}\Pingr.lnk"
 
 [Run]
-Filename: "{app}\pingr.exe"; Description: "Запустить Pingr"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\pingr.exe"; Description: "Запустить Ryadom"; Flags: nowait postinstall skipifsilent
 
 [Code]
 function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo,
@@ -46,9 +49,9 @@ begin
   if FileExists(ExistingExe) then
   begin
     if GetVersionNumbersString(ExistingExe, PreviousVersion) then
-      Result := 'Обновление Pingr ' + PreviousVersion + ' до {#PingrVersion}'
+      Result := 'Обновление Ryadom ' + PreviousVersion + ' до {#PingrVersion}'
     else
-      Result := 'Обновление установленной версии Pingr до {#PingrVersion}';
+      Result := 'Обновление установленной версии Ryadom до {#PingrVersion}';
   end
   else
     Result := 'Новая установка Pingr {#PingrVersion}';

@@ -69,7 +69,7 @@ void main() {
       expect(find.text('Локально'), findsNothing);
       expect(find.text('Онлайн'), findsNothing);
       expect(find.textContaining('supabase.co'), findsNothing);
-      expect(find.text('Pingr $pingrVersion'), findsOneWidget);
+      expect(find.text('Ryadom $pingrVersion'), findsOneWidget);
       expect(find.byType(TextFormField), findsNWidgets(2));
       await tester.tap(find.text('Регистрация'));
       await tester.pumpAndSettle();

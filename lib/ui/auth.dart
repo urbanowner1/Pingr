@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../data/session.dart';
 import '../data/validation.dart';
 import 'shared.dart';
+import 'motion.dart';
 import '../app_info.dart';
 
 class AuthScreen extends StatefulWidget {
@@ -217,7 +218,7 @@ class _AuthState extends State<AuthScreen> {
             register
                 ? 'Выберите, как вас будут видеть в чатах.'
                 : Scope.of(context).store.isCloud
-                ? 'Войдите в свой аккаунт Pingr.'
+                ? 'Войдите в свой аккаунт Ryadom.'
                 : 'Войдите в свой локальный профиль.',
             style: TextStyle(
               fontSize: 13,
@@ -396,7 +397,7 @@ class _AuthState extends State<AuthScreen> {
           ),
           const SizedBox(height: 16),
           Text(
-            'Pingr $pingrVersion',
+            'Ryadom $pingrVersion',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 11,
@@ -416,165 +417,174 @@ class _AuthState extends State<AuthScreen> {
       appBar: widget.additional
           ? pingrBar(context, title: const Text('Добавить профиль'))
           : null,
-      body: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: RadialGradient(
-            center: const Alignment(-.8, -.7),
-            radius: 1.35,
-            colors: [scheme.primary.withValues(alpha: .09), scheme.surface],
+      body: MotionEntry(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: const Alignment(-.8, -.7),
+              radius: 1.35,
+              colors: [scheme.primary.withValues(alpha: .09), scheme.surface],
+            ),
           ),
-        ),
-        child: SafeArea(
-          child: LayoutBuilder(
-            builder: (context, box) {
-              final wide = box.maxWidth >= 900;
-              return SingleChildScrollView(
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(minHeight: box.maxHeight),
-                  child: Center(
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: wide ? 48 : 18,
-                        vertical: wide ? 32 : 24,
-                      ),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 1040),
-                        child: wide
-                            ? Row(
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-                                  Expanded(
-                                    child: Padding(
-                                      padding: const EdgeInsets.only(right: 72),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          const PingrMark(size: 66),
-                                          const SizedBox(height: 26),
-                                          Text(
-                                            'Pingr',
-                                            style: TextStyle(
-                                              fontSize: 54,
-                                              height: 1.1,
-                                              fontWeight: FontWeight.w700,
-                                              letterSpacing: -2,
-                                              color: scheme.onSurface,
+          child: SafeArea(
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final wide = box.maxWidth >= 900;
+                return SingleChildScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: box.maxHeight),
+                    child: Center(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: wide ? 48 : 18,
+                          vertical: wide ? 32 : 24,
+                        ),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 1040),
+                          child: wide
+                              ? Row(
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  children: [
+                                    Expanded(
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(
+                                          right: 72,
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            const PingrMark(size: 66),
+                                            const SizedBox(height: 26),
+                                            Text(
+                                              'Ryadom',
+                                              style: TextStyle(
+                                                fontSize: 54,
+                                                height: 1.1,
+                                                fontWeight: FontWeight.w700,
+                                                letterSpacing: -2,
+                                                color: scheme.onSurface,
+                                              ),
                                             ),
-                                          ),
-                                          const SizedBox(height: 20),
-                                          Text(
-                                            Scope.of(context).store.isCloud
-                                                ? 'Общайтесь с друзьями\nмежду устройствами.'
-                                                : 'Сообщения, заметки и файлы\nна вашем устройстве.',
-                                            style: TextStyle(
-                                              fontSize: 21,
-                                              height: 1.55,
-                                              letterSpacing: -.5,
-                                              color: scheme.onSurfaceVariant,
+                                            const SizedBox(height: 20),
+                                            Text(
+                                              Scope.of(context).store.isCloud
+                                                  ? 'Общайтесь с друзьями\nмежду устройствами.'
+                                                  : 'Сообщения, заметки и файлы\nна вашем устройстве.',
+                                              style: TextStyle(
+                                                fontSize: 21,
+                                                height: 1.55,
+                                                letterSpacing: -.5,
+                                                color: scheme.onSurfaceVariant,
+                                              ),
                                             ),
-                                          ),
-                                          const SizedBox(height: 32),
-                                          Wrap(
-                                            spacing: 8,
-                                            runSpacing: 8,
-                                            children: [
-                                              for (final feature in [
-                                                (
-                                                  CupertinoIcons.chat_bubble,
-                                                  'Личные чаты',
-                                                ),
-                                                (
-                                                  CupertinoIcons.bookmark,
-                                                  'Избранное',
-                                                ),
-                                                (CupertinoIcons.doc, 'Файлы'),
-                                              ])
-                                                Container(
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 11,
-                                                        vertical: 9,
-                                                      ),
-                                                  decoration: BoxDecoration(
-                                                    color: scheme
-                                                        .surfaceContainer
-                                                        .withValues(alpha: .75),
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          12,
+                                            const SizedBox(height: 32),
+                                            Wrap(
+                                              spacing: 8,
+                                              runSpacing: 8,
+                                              children: [
+                                                for (final feature in [
+                                                  (
+                                                    CupertinoIcons.chat_bubble,
+                                                    'Личные чаты',
+                                                  ),
+                                                  (
+                                                    CupertinoIcons.bookmark,
+                                                    'Избранное',
+                                                  ),
+                                                  (CupertinoIcons.doc, 'Файлы'),
+                                                ])
+                                                  Container(
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                          horizontal: 11,
+                                                          vertical: 9,
                                                         ),
-                                                    border: Border.all(
+                                                    decoration: BoxDecoration(
                                                       color: scheme
-                                                          .outlineVariant
+                                                          .surfaceContainer
                                                           .withValues(
-                                                            alpha: .7,
+                                                            alpha: .75,
                                                           ),
-                                                      width: .6,
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            12,
+                                                          ),
+                                                      border: Border.all(
+                                                        color: scheme
+                                                            .outlineVariant
+                                                            .withValues(
+                                                              alpha: .7,
+                                                            ),
+                                                        width: .6,
+                                                      ),
+                                                    ),
+                                                    child: Row(
+                                                      mainAxisSize:
+                                                          MainAxisSize.min,
+                                                      children: [
+                                                        Icon(
+                                                          feature.$1,
+                                                          size: 14,
+                                                          color: scheme.primary,
+                                                        ),
+                                                        const SizedBox(
+                                                          width: 6,
+                                                        ),
+                                                        Text(
+                                                          feature.$2,
+                                                          style: TextStyle(
+                                                            fontSize: 10,
+                                                            color: scheme
+                                                                .onSurfaceVariant,
+                                                            fontWeight:
+                                                                FontWeight.w500,
+                                                          ),
+                                                        ),
+                                                      ],
                                                     ),
                                                   ),
-                                                  child: Row(
-                                                    mainAxisSize:
-                                                        MainAxisSize.min,
-                                                    children: [
-                                                      Icon(
-                                                        feature.$1,
-                                                        size: 14,
-                                                        color: scheme.primary,
-                                                      ),
-                                                      const SizedBox(width: 6),
-                                                      Text(
-                                                        feature.$2,
-                                                        style: TextStyle(
-                                                          fontSize: 10,
-                                                          color: scheme
-                                                              .onSurfaceVariant,
-                                                          fontWeight:
-                                                              FontWeight.w500,
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                ),
-                                            ],
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                  Flexible(child: form(scheme, true)),
-                                ],
-                              )
-                            : Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      PingrMark(size: 36),
-                                      SizedBox(width: 11),
-                                      Text(
-                                        'Pingr',
-                                        style: TextStyle(
-                                          fontSize: 25,
-                                          fontWeight: FontWeight.w700,
-                                          letterSpacing: -.8,
+                                              ],
+                                            ),
+                                          ],
                                         ),
                                       ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 26),
-                                  form(scheme, false),
-                                ],
-                              ),
+                                    ),
+                                    Flexible(child: form(scheme, true)),
+                                  ],
+                                )
+                              : Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        PingrMark(size: 36),
+                                        SizedBox(width: 11),
+                                        Text(
+                                          'Ryadom',
+                                          style: TextStyle(
+                                            fontSize: 25,
+                                            fontWeight: FontWeight.w700,
+                                            letterSpacing: -.8,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 26),
+                                    form(scheme, false),
+                                  ],
+                                ),
+                        ),
                       ),
                     ),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
         ),
       ),

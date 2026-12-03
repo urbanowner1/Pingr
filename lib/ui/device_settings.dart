@@ -167,7 +167,7 @@ class _DeviceSettingsState extends State<DeviceSettings> {
               subtitle: Text(
                 Platform.isAndroid
                     ? 'В фоне Android проверяет сообщения примерно раз в 15 минут или реже. Ограничения энергосбережения могут увеличить задержку.'
-                    : 'Получение работает, пока Pingr запущен, в том числе в трее.',
+                    : 'Получение работает, пока Ryadom запущен, в том числе в трее.',
               ),
               value: s.option('notifications', false),
               onChanged: (v) async {
@@ -189,7 +189,7 @@ class _DeviceSettingsState extends State<DeviceSettings> {
               SwitchListTile(
                 title: const Text('Сворачивать в трей при закрытии'),
                 subtitle: const Text(
-                  'Для полного выхода используйте меню значка Pingr в трее.',
+                  'Для полного выхода используйте меню значка Ryadom в трее.',
                 ),
                 value: s.option('closeToTray', true),
                 onChanged: (v) => set('closeToTray', v),
@@ -335,7 +335,7 @@ class _DeviceSettingsState extends State<DeviceSettings> {
             ),
             ListTile(
               leading: const Icon(CupertinoIcons.arrow_down_circle),
-              title: const Text('Обновления Pingr'),
+              title: const Text('Обновления Ryadom'),
               subtitle: const Text('Версия $pingrVersion · сборка $pingrBuild'),
               onTap: () => Navigator.push(
                 context,
@@ -428,7 +428,7 @@ class _UpdatesState extends State<UpdatesScreen> {
     body: ListView(
       padding: const EdgeInsets.all(24),
       children: [
-        const Text('Pingr $pingrVersion · сборка $pingrBuild'),
+        const Text('Ryadom $pingrVersion · сборка $pingrBuild'),
         const SizedBox(height: 16),
         FilledButton.icon(
           onPressed: busy
@@ -597,7 +597,7 @@ class _AppLockGateState extends State<AppLockGate> {
                         const Icon(CupertinoIcons.lock, size: 44),
                         const SizedBox(height: 18),
                         Text(
-                          'Pingr заблокирован',
+                          'Ryadom заблокирован',
                           style: Theme.of(context).textTheme.titleLarge,
                         ),
                         const SizedBox(height: 20),

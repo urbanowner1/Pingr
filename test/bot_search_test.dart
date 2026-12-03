@@ -74,6 +74,11 @@ void main() {
       await settleDb(tester);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('father-dialog')), findsOneWidget);
+      if (find.byKey(const ValueKey('father-start')).evaluate().isNotEmpty) {
+        await tester.tap(find.byKey(const ValueKey('father-start')));
+        await settleDb(tester);
+        await tester.pumpAndSettle();
+      }
       await tester.tap(find.byKey(const ValueKey('father-inline-help-')).first);
       await settleDb(tester);
       await tester.pumpAndSettle();
@@ -134,6 +139,11 @@ void main() {
       await settleDb(tester);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('father-dialog')), findsOneWidget);
+      if (find.byKey(const ValueKey('father-start')).evaluate().isNotEmpty) {
+        await tester.tap(find.byKey(const ValueKey('father-start')));
+        await settleDb(tester);
+        await tester.pumpAndSettle();
+      }
       await tester.tap(find.byKey(const ValueKey('father-inline-new-')).first);
       await tester.pumpAndSettle();
       expect(find.byType(TextFormField), findsNWidgets(2));

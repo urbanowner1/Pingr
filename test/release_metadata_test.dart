@@ -16,6 +16,22 @@ void main() {
     );
   });
   test(
+    'Rebrand retains the Windows data root, executable and installer identity',
+    () {
+      final metadata = File('windows/runner/Runner.rc').readAsStringSync();
+      expect(metadata, contains('"CompanyName", "dev.pingr"'));
+      expect(metadata, contains('"ProductName", "pingr"'));
+      expect(metadata, contains('"OriginalFilename", "pingr.exe"'));
+      final installer = File('packaging/windows.iss').readAsStringSync();
+      expect(installer, contains('AppId=Pingr.LocalMessenger'));
+      expect(
+        installer,
+        contains(r'DefaultDirName={localappdata}\Programs\Pingr'),
+      );
+      expect(installer, contains('AppName=Ryadom'));
+    },
+  );
+  test(
     'Android application ID, namespace and launch activity use the requested package',
     () {
       final gradle = File('android/app/build.gradle.kts').readAsStringSync();

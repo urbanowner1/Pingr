@@ -49,7 +49,7 @@ class CallOverlay extends StatelessWidget {
                         ),
                         const SizedBox(height: 24),
                         Text(
-                          'Голосовой звонок Pingr',
+                          'Голосовой звонок Ryadom',
                           style: Theme.of(context).textTheme.headlineSmall,
                         ),
                         const SizedBox(height: 12),

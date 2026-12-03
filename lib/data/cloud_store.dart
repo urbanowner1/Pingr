@@ -253,7 +253,7 @@ class CloudStore extends ChatStore {
             '23505' => 'Имя пользователя уже занято',
             '42501' =>
               'Доступ запрещён. Войдите снова или выберите свой диалог.',
-            'PGRST202' => 'На сервере требуется обновление схемы Pingr.',
+            'PGRST202' => 'На сервере требуется обновление схемы Ryadom.',
             'over_email_send_rate_limit' =>
               'Лимит писем. Повторите позже или настройте почту проекта.',
             _ =>
@@ -291,7 +291,7 @@ class CloudStore extends ChatStore {
   Future<void> check() async {
     final value = await _json('/rest/v1/rpc/pingr_version', {}, auth: false);
     if (value != 1)
-      throw const FormatException('Неподдерживаемая версия сервера Pingr');
+      throw const FormatException('Неподдерживаемая версия сервера Ryadom');
   }
 
   void _tokens(Map data) {

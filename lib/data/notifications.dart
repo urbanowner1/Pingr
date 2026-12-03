@@ -19,7 +19,7 @@ class PingrNotifications {
       const InitializationSettings(
         android: AndroidInitializationSettings('ic_stat_pingr'),
         windows: WindowsInitializationSettings(
-          appName: 'Pingr',
+          appName: 'Ryadom',
           appUserModelId: 'com.teamurban.pingr',
           guid: '6029C9AB-C352-431D-8746-64F21822393A',
         ),
@@ -55,7 +55,7 @@ class PingrNotifications {
       const NotificationDetails(
         android: AndroidNotificationDetails(
           'pingr_messages',
-          'Сообщения Pingr',
+          'Сообщения Ryadom',
           channelDescription: 'Сообщения и звонки',
           importance: Importance.high,
           priority: Priority.high,
@@ -85,7 +85,7 @@ class PingrNotifications {
       final chat = e['chat_id'] as int, id = e['message_id'] as int;
       if (id > (old['$chat'] as int? ?? 0)) {
         if (!(foreground && openedChat == chat))
-          await show(actor, chat, 'Pingr');
+          await show(actor, chat, 'Ryadom');
         old['$chat'] = id;
       }
     }
