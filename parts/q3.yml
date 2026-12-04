@@ -1,0 +1,66 @@
+  android:
+    needs: backend
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.32.8'
+          channel: stable
+          cache: true
+      - name: Install SQLite for tests
+        run: sudo apt-get update -qq && sudo apt-get install -y libsqlite3-dev
+      - run: flutter pub get
+      - name: Run Flutter tests
+        run: |
+          set +e
+          flutter test --reporter expanded --concurrency=1 2>&1 | tee "$RUNNER_TEMP/flutter-test.log"
+          test_result=${PIPESTATUS[0]}
+          set -e
+          exit "$test_result"
+      - name: Upload Flutter test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flutter-test-log
+          path: ${{ runner.temp }}/flutter-test.log
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Configure public prototype signing key
+        run: |
+          curl -fLsS https://raw.githubusercontent.com/flutter/flutter/3.32.8/engine/src/flutter/testing/android/native_activity/debug.keystore -o "$RUNNER_TEMP/pingr-debug.keystore"
+          echo "PINGR_PROTOTYPE_KEYSTORE=$RUNNER_TEMP/pingr-debug.keystore" >> "$GITHUB_ENV"
+      - name: Prepare private build configuration
+        env:
+          PINGR_SUPABASE_URL: ${{ secrets.PINGR_SUPABASE_URL }}
+          PINGR_SUPABASE_PUBLIC_KEY: ${{ secrets.PINGR_SUPABASE_PUBLIC_KEY }}
+        run: python3 scripts/write_build_config.py
+      - name: Build Android with network retries
+        run: |
+          for attempt in 1 2 3; do
+            set +e
+            flutter build apk --release --target-platform android-arm64 --dart-define-from-file="$PINGR_BUILD_CONFIG" 2>&1 | tee "$RUNNER_TEMP/android-build.log"
+            build_result=${PIPESTATUS[0]}
+            set -e
+            if [ "$build_result" -eq 0 ]; then exit 0; fi
+            if ! grep -Eiq '429|network|Could not GET|connection.*(reset|timed out)' "$RUNNER_TEMP/android-build.log"; then exit "$build_result"; fi
+            if [ "$attempt" -eq 3 ]; then exit "$build_result"; fi
+            sleep "$((attempt * 20))"
+          done
+      - name: Verify and package APK
+        run: |
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk dist/Pingr-Android-arm64.apk
+          signature=$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs dist/Pingr-Android-arm64.apk)
+          printf '%s\n' "$signature"
+          printf '%s\n' "$signature" | grep -F '4dfd5d24a2be948e39c23dd184b3e6a1bd93f2d631a1c96a1ff2d705327c060f'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pingr-Android
+          path: dist/Pingr-Android-arm64.apk
+          if-no-files-found: error
+          retention-days: 7
