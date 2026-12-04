@@ -56,28 +56,3 @@ jobs:
           python3 -m pip install --user git-filter-repo==2.47.0
           python3 scripts/test_sanitize_history.py
           python3 scripts/test_build_config.py
-  windows:
-    needs: backend
-    runs-on: windows-2022
-    steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.32.8'
-          channel: stable
-          cache: true
-      - run: flutter pub get
-      - run: flutter analyze
-      - name: Prepare private build configuration
-        env:
-          PINGR_SUPABASE_URL: ${{ secrets.PINGR_SUPABASE_URL }}
-          PINGR_SUPABASE_PUBLIC_KEY: ${{ secrets.PINGR_SUPABASE_PUBLIC_KEY }}
-        run: python scripts/write_build_config.py
-      - run: flutter build windows --release --dart-define-from-file="$env:PINGR_BUILD_CONFIG"
-      - name: Copy Visual C++ runtime
-        shell: pwsh
-        run: |
-          $vs = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\2022\BuildTools"
-          $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC143.CRT" -Directory | Sort-Object FullName -Descending | Select-Object -First 1
-          if (!$crt) { throw "Visual C++ runtime directory missing" }
-          Copy-Item "$($crt.FullName)\*.dll" build/windows/x64/runner/Release/
