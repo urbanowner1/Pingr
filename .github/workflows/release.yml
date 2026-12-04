@@ -115,7 +115,7 @@ jobs:
       - name: Install SQLite for tests
         run: sudo apt-get update -qq && sudo apt-get install -y libsqlite3-dev
       - run: flutter pub get
-      - run: flutter test --reporter expanded
+      - run: flutter test --reporter expanded --concurrency=1
       - name: Configure public prototype signing key
         run: |
           curl -fLsS https://raw.githubusercontent.com/flutter/flutter/3.32.8/engine/src/flutter/testing/android/native_activity/debug.keystore -o "$RUNNER_TEMP/pingr-debug.keystore"
