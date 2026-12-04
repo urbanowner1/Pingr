@@ -1,0 +1,50 @@
+  publish:
+    if: contains(github.event.head_commit.message, '[release]') || github.event_name == 'workflow_dispatch'
+    needs: [windows, android]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Pingr-*
+          path: dist
+          merge-multiple: true
+      - name: Redact historical deployment parameters
+        if: contains(github.event.head_commit.message, '[reset-first-release]') || inputs.reset_first_release == true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PINGR_SUPABASE_URL: ${{ secrets.PINGR_SUPABASE_URL }}
+          PINGR_SUPABASE_PUBLIC_KEY: ${{ secrets.PINGR_SUPABASE_PUBLIC_KEY }}
+          PINGR_APPROVED_RESET: '1'
+        run: |
+          python3 -m pip install --user git-filter-repo==2.47.0
+          python3 scripts/sanitize_history.py
+      - name: Remove retired versions
+        if: contains(github.event.head_commit.message, '[reset-first-release]') || inputs.reset_first_release == true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PINGR_APPROVED_RESET: '1'
+        run: python3 scripts/reset_releases.py
+      - name: Publish verified builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          release_version=$(grep '^version:' pubspec.yaml | tr -d ' ' | cut -d: -f2 | cut -d+ -f1)
+          release_commit="${PINGR_RELEASE_COMMIT:-$GITHUB_SHA}"
+          if ! gh release view "v$release_version" >/dev/null 2>&1; then
+            gh release create "v$release_version" --draft --title "Pingr $release_version" --notes-file .github/release-notes.md --target "$release_commit"
+          else
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/v$release_version" -f sha="$release_commit" -F force=true >/dev/null
+          fi
+          gh release upload "v$release_version" dist/* --clobber
+          gh release edit "v$release_version" --draft=false --latest --target "$release_commit" --notes-file .github/release-notes.md
+      - name: Remove retired workflow runs and artifacts
+        if: contains(github.event.head_commit.message, '[reset-first-release]') || inputs.reset_first_release == true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PINGR_APPROVED_RESET: '1'
+          PINGR_CLEANUP_RUNS_ONLY: '1'
+        run: python3 scripts/reset_releases.py
