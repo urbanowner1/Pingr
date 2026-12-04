@@ -9,7 +9,6 @@ permissions:
   contents: write
 jobs:
   assemble:
-    if: github.repository == 'urbanowner1/Pingr'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
