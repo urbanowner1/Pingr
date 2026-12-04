@@ -31,8 +31,10 @@ void main() {
         ),
       );
       expect(find.text('PRIVATE CHAT CONTENT'), findsNothing);
-      await tester.enterText(find.byType(TextField), '134679');
-      await tester.tap(find.text('Разблокировать'));
+      for (final d in '134679'.split('')) {
+        await tester.tap(find.text(d).last);
+        await tester.pump();
+      }
       await settleDb(tester);
       await tester.pumpAndSettle();
       expect(find.text('PRIVATE CHAT CONTENT'), findsOneWidget);

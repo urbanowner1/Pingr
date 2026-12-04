@@ -333,6 +333,71 @@ class _DeviceSettingsState extends State<DeviceSettings> {
               ),
               onTap: turn,
             ),
+            if (servicesOf(s)?.lock.enabled ?? false) ...[
+              ListTile(
+                leading: const Icon(CupertinoIcons.timer),
+                title: const Text('Автоблокировка по бездействию'),
+                subtitle: Text(servicesOf(s)!.lock.idleLabel),
+                onTap: () async {
+                  final lock = servicesOf(s)!.lock;
+                  final value = await showModalBottomSheet<int>(
+                    context: context,
+                    showDragHandle: true,
+                    builder: (ctx) => SafeArea(
+                      child: RadioGroup<int>(
+                        groupValue: lock.idleMinutes,
+                        onChanged: (v) => Navigator.pop(ctx, v),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (final m in appLockIdleChoices)
+                              RadioListTile<int>(
+                                value: m,
+                                title: Text(
+                                  m == 0 ? 'Блокировать сразу' : '$m мин',
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                  if (value == null) return;
+                  try {
+                    await lock.setIdleTimeout(value);
+                    if (mounted) setState(() {});
+                  } catch (e) {
+                    if (mounted) report(context, e);
+                  }
+                },
+              ),
+              ListTile(
+                leading: const Icon(CupertinoIcons.lock_rotation),
+                title: const Text('Сменить PIN'),
+                onTap: () async {
+                  final lock = servicesOf(s)!.lock;
+                  final current = await pinDialog(
+                    context,
+                    'Текущий PIN',
+                    'Введите 6 цифр',
+                  );
+                  if (current == null || !mounted) return;
+                  final next = await pinDialog(
+                    context,
+                    'Новый PIN',
+                    'Введите 6 цифр',
+                    confirm: true,
+                  );
+                  if (next == null) return;
+                  try {
+                    await lock.changePin(current, next);
+                    if (mounted) setState(() {});
+                  } catch (e) {
+                    if (mounted) report(context, e);
+                  }
+                },
+              ),
+            ],
             ListTile(
               leading: const Icon(CupertinoIcons.arrow_down_circle),
               title: const Text('Обновления Ryadom'),
@@ -539,9 +604,10 @@ class AppLockGate extends StatefulWidget {
 }
 
 class _AppLockGateState extends State<AppLockGate> {
-  final pin = TextEditingController();
+  String pin = '';
   String? error;
   Timer? ticker;
+  bool shake = false;
   @override
   void initState() {
     super.initState();
@@ -553,20 +619,65 @@ class _AppLockGateState extends State<AppLockGate> {
   @override
   void dispose() {
     ticker?.cancel();
-    pin.dispose();
     super.dispose();
   }
 
-  Future<void> unlock({bool bio = false}) async {
+  bool get blocked => widget.lock.busy || widget.lock.delaySeconds > 0;
+
+  void _feedback() {
+    HapticFeedback.mediumImpact();
+    setState(() => shake = true);
+    Future<void>.delayed(const Duration(milliseconds: 380), () {
+      if (mounted) setState(() => shake = false);
+    });
+  }
+
+  Future<void> _submit() async {
+    if (blocked || pin.length != 6) return;
+    final guess = pin;
+    setState(() {
+      pin = '';
+      error = null;
+    });
     try {
-      final yes = bio
-          ? await widget.lock.unlockBiometric()
-          : await widget.lock.verify(pin.text);
-      if (mounted)
+      final yes = await widget.lock.verify(guess);
+      if (!mounted) return;
+      if (!yes) {
+        _feedback();
         setState(() {
-          pin.clear();
-          error = yes ? null : 'Не удалось разблокировать';
+          error = widget.lock.delaySeconds > 0
+              ? 'Слишком много попыток'
+              : 'Неверный PIN · осталось ${widget.lock.attemptsLeft}';
         });
+      }
+    } catch (e) {
+      if (mounted) setState(() => error = e.toString());
+    }
+  }
+
+  void _digit(String d) {
+    if (blocked || pin.length >= 6) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      error = null;
+      pin += d;
+    });
+    if (pin.length == 6) _submit();
+  }
+
+  void _backspace() {
+    if (blocked || pin.isEmpty) return;
+    setState(() {
+      error = null;
+      pin = pin.substring(0, pin.length - 1);
+    });
+  }
+
+  Future<void> unlockBio() async {
+    if (blocked) return;
+    try {
+      final yes = await widget.lock.unlockBiometric();
+      if (mounted && !yes) setState(() => error = 'Не удалось разблокировать');
     } catch (e) {
       if (mounted) setState(() => error = e.toString());
     }
@@ -582,66 +693,245 @@ class _AppLockGateState extends State<AppLockGate> {
           excluding: widget.lock.locked,
           child: Offstage(offstage: widget.lock.locked, child: widget.child),
         ),
-        if (widget.lock.locked)
-          Material(
-            color: Theme.of(context).colorScheme.surface,
-            child: SafeArea(
-              child: Center(
+        if (widget.lock.locked) _lockScreen(context),
+      ],
+    ),
+  );
+
+  Widget _lockScreen(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final wide = MediaQuery.sizeOf(context).width >= 520;
+    return Material(
+      color: scheme.surface,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: RadialGradient(
+            center: const Alignment(0, -0.75),
+            radius: 1.15,
+            colors: [
+              scheme.primary.withValues(alpha: 0.16),
+              scheme.surface,
+            ],
+          ),
+        ),
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: AnimatedSlide(
+                duration: const Duration(milliseconds: 320),
+                offset: shake ? const Offset(0.03, 0) : Offset.zero,
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 360),
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(CupertinoIcons.lock, size: 44),
-                        const SizedBox(height: 18),
-                        Text(
-                          'Ryadom заблокирован',
-                          style: Theme.of(context).textTheme.titleLarge,
+                  constraints: const BoxConstraints(maxWidth: 380),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 76,
+                        height: 76,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: scheme.primaryContainer,
                         ),
-                        const SizedBox(height: 20),
-                        TextField(
-                          controller: pin,
-                          obscureText: true,
-                          enabled: !widget.lock.busy,
-                          maxLength: 6,
-                          keyboardType: TextInputType.number,
-                          inputFormatters: [
-                            FilteringTextInputFormatter.digitsOnly,
-                          ],
-                          onSubmitted: (_) => unlock(),
-                          decoration: InputDecoration(
-                            labelText: 'PIN',
-                            errorText: error,
-                          ),
+                        child: Icon(
+                          CupertinoIcons.lock_fill,
+                          size: 34,
+                          color: scheme.onPrimaryContainer,
                         ),
-                        if (widget.lock.delaySeconds > 0)
-                          Text('Повторите через ${widget.lock.delaySeconds} с'),
-                        FilledButton(
-                          onPressed:
-                              widget.lock.busy || widget.lock.delaySeconds > 0
-                              ? null
-                              : unlock,
-                          child: const Text('Разблокировать'),
+                      ),
+                      const SizedBox(height: 18),
+                      Text(
+                        'Ryadom заблокирован',
+                        style: text.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.w600,
                         ),
-                        if (widget.lock.biometricEnabled)
-                          TextButton.icon(
-                            onPressed:
-                                widget.lock.busy || widget.lock.delaySeconds > 0
-                                ? null
-                                : () => unlock(bio: true),
-                            icon: const Icon(CupertinoIcons.lock_shield),
-                            label: const Text('Биометрия / Windows Hello'),
-                          ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        widget.lock.biometricEnabled
+                            ? 'Введите PIN или подтвердите через Windows Hello'
+                            : 'Введите 6-значный PIN',
+                        textAlign: TextAlign.center,
+                        style: text.bodyMedium?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 26),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: List.generate(6, (i) {
+                          final filled = i < pin.length;
+                          return AnimatedContainer(
+                            duration: const Duration(milliseconds: 140),
+                            margin: const EdgeInsets.symmetric(horizontal: 6),
+                            width: wide ? 16 : 14,
+                            height: wide ? 16 : 14,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: filled ? scheme.primary : Colors.transparent,
+                              border: Border.all(
+                                color: filled
+                                    ? scheme.primary
+                                    : scheme.outline.withValues(alpha: 0.5),
+                                width: 1.5,
+                              ),
+                            ),
+                          );
+                        }),
+                      ),
+                      const SizedBox(height: 14),
+                      SizedBox(
+                        height: 40,
+                        child: widget.lock.delaySeconds > 0
+                            ? Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    'Повторите через ${widget.lock.delaySeconds} с',
+                                    style: text.bodyMedium?.copyWith(
+                                      color: scheme.error,
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : error != null
+                            ? Text(
+                                error!,
+                                textAlign: TextAlign.center,
+                                style: text.bodyMedium?.copyWith(
+                                  color: scheme.error,
+                                ),
+                              )
+                            : null,
+                      ),
+                      GestureDetector(
+                        onTap: widget.lock.biometricEnabled ? unlockBio : null,
+                        onLongPress: widget.lock.biometricEnabled
+                            ? unlockBio
+                            : null,
+                        child: _Keypad(
+                          enabled: !blocked,
+                          onDigit: _digit,
+                          onBackspace: _backspace,
+                          bioEnabled: widget.lock.biometricEnabled,
+                          onBio: unlockBio,
+                          idleLabel: widget.lock.idleLabel,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
                   ),
                 ),
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Keypad extends StatelessWidget {
+  final bool enabled;
+  final ValueChanged<String> onDigit;
+  final VoidCallback onBackspace;
+  final bool bioEnabled;
+  final VoidCallback onBio;
+  final String? idleLabel;
+  const _Keypad({
+    required this.enabled,
+    required this.onDigit,
+    required this.onBackspace,
+    required this.bioEnabled,
+    required this.onBio,
+    this.idleLabel,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      children: [
+        for (final row in const [
+          ['1', '2', '3'],
+          ['4', '5', '6'],
+          ['7', '8', '9'],
+        ])
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              for (final d in row)
+                _KeyButton(label: d, onTap: enabled ? () => onDigit(d) : null),
+            ],
+          ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            _KeyButton(
+              icon: bioEnabled ? CupertinoIcons.lock_shield : null,
+              label: bioEnabled ? null : ' ',
+              onTap: bioEnabled && enabled ? onBio : null,
+            ),
+            _KeyButton(
+              label: '0',
+              onTap: enabled ? () => onDigit('0') : null,
+            ),
+            _KeyButton(
+              icon: CupertinoIcons.delete_left,
+              onTap: enabled ? onBackspace : null,
+            ),
+          ],
+        ),
+        if (idleLabel != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              'Автоблокировка: $idleLabel',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
       ],
-    ),
-  );
+    );
+  }
+}
+
+class _KeyButton extends StatelessWidget {
+  final String? label;
+  final IconData? icon;
+  final VoidCallback? onTap;
+  const _KeyButton({this.label, this.icon, this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.all(6),
+      child: SizedBox(
+        width: 76,
+        height: 62,
+        child: Material(
+          color: onTap == null
+              ? scheme.surfaceContainerHighest.withValues(alpha: 0.4)
+              : scheme.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(20),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Center(
+              child: icon != null
+                  ? Icon(icon, color: scheme.onSurface)
+                  : Text(
+                      label ?? '',
+                      style: Theme.of(context).textTheme.headlineSmall
+                          ?.copyWith(fontWeight: FontWeight.w500),
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
