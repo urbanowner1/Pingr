@@ -1,0 +1,42 @@
+  windows:
+    needs: backend
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.32.8'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - name: Prepare private build configuration
+        env:
+          PINGR_SUPABASE_URL: ${{ secrets.PINGR_SUPABASE_URL }}
+          PINGR_SUPABASE_PUBLIC_KEY: ${{ secrets.PINGR_SUPABASE_PUBLIC_KEY }}
+        run: python scripts/write_build_config.py
+      - run: flutter build windows --release --dart-define-from-file="$env:PINGR_BUILD_CONFIG"
+      - name: Include Visual C++ runtime
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC143.CRT" -Directory | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$crt) { throw "Visual C++ runtime directory missing" }
+          Copy-Item "$($crt.FullName)\*.dll" build/windows/x64/runner/Release/
+      - name: Create installer and portable archive
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" packaging/windows.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath dist/Pingr-Windows.zip
+      - name: Verify update over the previous release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: ./packaging/verify-upgrade.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pingr-Windows
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
