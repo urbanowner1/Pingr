@@ -1,0 +1,58 @@
+name: Build Pingr release
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'lib/**'
+      - 'assets/**'
+      - 'test/**'
+      - 'backend/**'
+      - 'supabase/**'
+      - 'examples/python-bot/**'
+      - 'examples/random-bot/**'
+      - 'scripts/**'
+      - 'config/example.json'
+      - 'android/**'
+      - 'pubspec.*'
+      - 'packaging/**'
+      - 'docs/**'
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
+    inputs:
+      reset_first_release:
+        description: 'Approved one-time cleanup of old history parameters, releases, tags and runs'
+        type: boolean
+        default: false
+concurrency:
+  group: pingr-release-main
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci --ignore-scripts
+        working-directory: backend
+      - run: npm test
+        working-directory: backend
+      - name: Test random bot
+        run: python3 -m unittest discover -s examples/random-bot -p 'test_random_bot.py'
+      - name: Test Python bot example
+        run: python3 -m unittest discover -s examples/python-bot -p 'test_bot.py'
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check bot relay
+        run: deno check supabase/functions/pingr-bot/index.ts supabase/functions/pingr-bot-api/index.ts
+      - name: Verify history-redaction safeguards
+        run: |
+          python3 -m pip install --user git-filter-repo==2.47.0
+          python3 scripts/test_sanitize_history.py
+          python3 scripts/test_build_config.py
