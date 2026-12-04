@@ -1,7 +1,6 @@
 name: Assemble release workflow
 on:
   workflow_dispatch:
-on:
   push:
     branches: [main]
     paths:
@@ -19,7 +18,6 @@ jobs:
           set -e
           cat parts/q1.yml parts/q2.yml parts/q3.yml parts/q4.yml > .github/workflows/release.yml
           wc -c .github/workflows/release.yml
-          grep -c '' .github/workflows/release.yml
       - name: Commit assembled workflow
         run: |
           set -e
