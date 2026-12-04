@@ -1,0 +1,34 @@
+name: Assemble release workflow
+on:
+  workflow_dispatch:
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'parts/**'
+permissions:
+  contents: write
+jobs:
+  assemble:
+    if: github.repository == 'urbanowner1/Pingr'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Concatenate parts into release.yml
+        run: |
+          set -e
+          cat parts/q1.yml parts/q2.yml parts/q3.yml parts/q4.yml > .github/workflows/release.yml
+          wc -c .github/workflows/release.yml
+          grep -c '' .github/workflows/release.yml
+      - name: Commit assembled workflow
+        run: |
+          set -e
+          git config user.name urbanowner1
+          git config user.email levaaa070@gmail.com
+          git add .github/workflows/release.yml
+          if git diff --cached --quiet; then
+            echo 'already assembled'
+            exit 0
+          fi
+          git commit -m 'ci: assemble full release workflow from parts'
+          git push
