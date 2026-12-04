@@ -56,3 +56,15 @@ jobs:
           python3 -m pip install --user git-filter-repo==2.47.0
           python3 scripts/test_sanitize_history.py
           python3 scripts/test_build_config.py
+  windows:
+    needs: backend
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.32.8'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
