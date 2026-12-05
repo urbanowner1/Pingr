@@ -56,10 +56,8 @@ void main() {
       final cancel = find.byTooltip('Завершить звонок');
       expect(cancel, findsOneWidget);
       await tester.ensureVisible(cancel);
-      final tooltip = tester.widget<Tooltip>(
-        find.ancestor(of: cancel, matching: find.byType(Tooltip)),
-      );
-      expect(tooltip.message, 'Завершить звонок');
+      await tester.pumpAndSettle();
+      expect(cancel, findsOneWidget);
       await tester.pump(const Duration(seconds: 1));
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
