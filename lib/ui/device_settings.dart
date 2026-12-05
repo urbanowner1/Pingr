@@ -344,21 +344,19 @@ class _DeviceSettingsState extends State<DeviceSettings> {
                     context: context,
                     showDragHandle: true,
                     builder: (ctx) => SafeArea(
-                      child: RadioGroup<int>(
-                        groupValue: lock.idleMinutes,
-                        onChanged: (v) => Navigator.pop(ctx, v),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            for (final m in appLockIdleChoices)
-                              RadioListTile<int>(
-                                value: m,
-                                title: Text(
-                                  m == 0 ? 'Блокировать сразу' : '$m мин',
-                                ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (final m in appLockIdleChoices)
+                            RadioListTile<int>(
+                              value: m,
+                              groupValue: lock.idleMinutes,
+                              onChanged: (v) => Navigator.pop(ctx, v),
+                              title: Text(
+                                m == 0 ? 'Блокировать сразу' : '$m мин',
                               ),
-                          ],
-                        ),
+                            ),
+                        ],
                       ),
                     ),
                   );
