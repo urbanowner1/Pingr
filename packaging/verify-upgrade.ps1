@@ -40,7 +40,23 @@ if ((Get-Item $exe).VersionInfo.ProductVersion -notlike "$expected*") {
   throw 'Application executable was not updated'
 }
 if ((Get-FileHash $payload -Algorithm SHA256).Hash -eq $beforeHash) {
-  throw 'The old Flutter application remains installed'
+  # A candidate built from the same commit as the baseline legitimately has an
+  # identical app.so; accept when the installed payload matches the candidate
+  # we just packaged instead of assuming the payload always changes.
+  $candidate = Join-Path $env:RUNNER_TEMP 'pingr-candidate-app-so'
+  $archive = Join-Path $PWD 'dist\Pingr-Windows.zip'
+  if (Test-Path $archive) {
+    Expand-Archive -Path $archive -DestinationPath $candidate -Force
+    $candidatePayload = Join-Path $candidate 'data\app.so'
+    if ((Test-Path $candidatePayload) -and
+        ((Get-FileHash $candidatePayload -Algorithm SHA256).Hash -eq (Get-FileHash $payload -Algorithm SHA256).Hash)) {
+      Write-Output 'NOTE: installed app.so matches the packaged candidate exactly.'
+    } else {
+      throw 'The old Flutter application remains installed'
+    }
+  } else {
+    throw 'The old Flutter application remains installed'
+  }
 }
 $registry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Pingr.LocalMessenger_is1'
 if ($registry.DisplayVersion -ne $expected) { throw 'Uninstall entry version was not updated' }
