@@ -81,6 +81,19 @@ jobs:
           $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC143.CRT" -Directory | Sort-Object FullName -Descending | Select-Object -First 1
           if (!$crt) { throw "Visual C++ runtime directory missing" }
           Copy-Item "$($crt.FullName)\*.dll" build/windows/x64/runner/Release/
+      - name: Verify build configuration is embedded
+        shell: pwsh
+        env:
+          PINGR_SUPABASE_URL: ${{ secrets.PINGR_SUPABASE_URL }}
+        run: |
+          $so = 'build/windows/x64/runner/Release/data/app.so'
+          if (!(Test-Path $so)) { throw "Built app.so missing at $so" }
+          $latin = [System.Text.Encoding]::Latin1.GetString([System.IO.File]::ReadAllBytes($so))
+          $hostName = ([Uri]$env:PINGR_SUPABASE_URL).Host
+          if (!$hostName) { throw 'PINGR_SUPABASE_URL secret is empty or invalid' }
+          if (!$latin.Contains($hostName)) { throw "Supabase URL ($hostName) is not embedded in app.so; build would show 'not configured'" }
+          if (!$latin.Contains('sb_publishable_')) { throw 'Publishable Supabase key is not embedded in app.so' }
+          Write-Output "Embedded configuration verified for host $hostName"
       - name: Create installer and portable archive
         shell: pwsh
         run: |
