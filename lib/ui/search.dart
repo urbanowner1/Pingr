@@ -139,7 +139,7 @@ class _SearchPaneState extends State<SearchPane> {
     ),
     subtitle: Text(
       target.kind == SearchKind.father
-          ? 'Официальный помощник Ryadom'
+          ? 'Официальный помощник Pingr'
           : target.user != null
           ? '@${target.user!.username}'
           : 'Найдено в переписке',
@@ -247,7 +247,7 @@ class _SearchPaneState extends State<SearchPane> {
                     query.isEmpty && recentFather
                         ? 'Недавние'
                         : query.isEmpty
-                        ? 'Боты Ryadom'
+                        ? 'Боты Pingr'
                         : 'Результаты поиска',
                     clear: query.isEmpty && recentFather,
                   ),

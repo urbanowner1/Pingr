@@ -268,6 +268,21 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
     }
   }
 
+  /// Кубки за активность: сервер сам ограничивает дневной лимит,
+  /// а сбой награды не должен ломать отправку сообщения.
+  Future<void> _rewardCoins() async {
+    final store = s.store;
+    if (store is! CloudStore) return;
+    try {
+      await store.featureRpc('coins_on_send', {
+        'p_chat': widget.chat.id,
+        'p_nonce': newNonce(),
+      });
+    } catch (_) {
+      // Награда не критична для отправки.
+    }
+  }
+
   Future<void> send() async {
     if (recording ||
         recordBusy ||
@@ -291,6 +306,7 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
           source: attachment,
           reply: reply?.id,
         );
+        if (s.store is CloudStore) unawaited(_rewardCoins());
       }
       if (editing == null && attachment != null && attachment == recordedPath) {
         await s.saveVoiceDraft(actor, widget.chat.id, '', draftStore);

@@ -2,14 +2,14 @@
 
 [Setup]
 AppId=Pingr.LocalMessenger
-AppName=Ryadom
+AppName=Pingr
 AppVersion={#PingrVersion}
-AppVerName=Ryadom {#PingrVersion}
+AppVerName=Pingr {#PingrVersion}
 AppPublisher=urbanowner1
 AppComments=Co-author ChatGPT (OpenAI)
 DefaultDirName={localappdata}\Programs\Pingr
 UsePreviousAppDir=yes
-DefaultGroupName=Ryadom
+DefaultGroupName=Pingr
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -22,7 +22,7 @@ WizardStyle=modern
 DisableWelcomePage=no
 CloseApplications=yes
 RestartApplications=no
-UninstallDisplayName=Ryadom
+UninstallDisplayName=Pingr
 UninstallDisplayIcon={app}\pingr.exe
 
 [Languages]
@@ -36,12 +36,12 @@ Name: "desktopicon"; Description: "Создать ярлык на рабочем
 Source: "..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\Ryadom"; Filename: "{app}\pingr.exe"
-Name: "{group}\Удалить Ryadom"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\Ryadom"; Filename: "{app}\pingr.exe"; Tasks: desktopicon
+Name: "{group}\Pingr"; Filename: "{app}\pingr.exe"
+Name: "{group}\Удалить Pingr"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\Pingr"; Filename: "{app}\pingr.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\pingr.exe"; Description: "Запустить Ryadom"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\pingr.exe"; Description: "Запустить Pingr"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"

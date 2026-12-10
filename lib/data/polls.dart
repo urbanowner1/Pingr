@@ -508,12 +508,16 @@ class PollController extends ChangeNotifier {
 /// Small xorshift PRNG so a nonce can be built without pulling `Random()`'s
 /// predictable seeds across isolates.
 class Random64 {
-  int _state = DateTime.now().microsecondsSinceEpoch ^ 0x9E3779B97F4A7C15;
+  // 32-битный xorshift: одинаково работает и на VM, и в dart2js (JS-числа
+  // 53-битные, 64-битные литералы там не представимы).
+  static const int _mask = 0xFFFFFFFF;
+  int _state = (DateTime.now().microsecondsSinceEpoch & _mask) ^ 0x9E3779B9;
   int next(int bits) {
-    _state ^= (_state << 13) & 0xFFFFFFFFFFFFFFFF;
-    _state ^= _state >> 7;
-    _state ^= (_state << 17) & 0xFFFFFFFFFFFFFFFF;
-    return (_state.abs() >> (64 - bits)) & ((1 << bits) - 1);
+    _state ^= (_state << 13) & _mask;
+    _state ^= _state >> 17;
+    _state ^= (_state << 5) & _mask;
+    _state &= _mask;
+    return (_state >> (32 - bits)) & ((1 << bits) - 1);
   }
 }
 

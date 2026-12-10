@@ -1,0 +1,189 @@
+import 'package:flutter/foundation.dart';
+import 'cloud_store.dart';
+import 'wallet.dart';
+
+/// Кошелёк, магазин и премиум поверх RPC из миграции 009.
+///
+/// Все изменения баланса делает сервер: клиент только вызывает функции,
+/// поэтому здесь нет локального изменения `coins`/`stars` после покупки —
+/// состояние перечитывается через [refresh].
+class WalletController extends ChangeNotifier {
+  final CloudStore cloud;
+
+  WalletController(this.cloud) {
+    cloud.addSessionListener(_reset);
+  }
+
+  Wallet wallet = Wallet.empty;
+  List<WalletEntry> history = const [];
+  List<StarPack> packs = const [];
+  List<ShopItem> shop = const [];
+  List<InventoryItem> inventory = const [];
+
+  bool loading = false;
+  bool _disposed = false;
+  String? error;
+
+  void _reset() {
+    wallet = Wallet.empty;
+    history = const [];
+    packs = const [];
+    shop = const [];
+    inventory = const [];
+    error = null;
+    if (!_disposed) notifyListeners();
+  }
+
+  bool get signedIn => cloud.signedIn;
+
+  Future<T> _call<T>(Future<T> Function() body) async {
+    if (!signedIn) {
+      throw const FormatException('Войдите в облачный профиль');
+    }
+    return body();
+  }
+
+  Future<void> refresh() async {
+    if (!signedIn) {
+      _reset();
+      return;
+    }
+    loading = true;
+    error = null;
+    if (!_disposed) notifyListeners();
+    try {
+      final results = await Future.wait<dynamic>([
+        cloud.featureRpc('wallet'),
+        cloud.featureRpc('wallet_history', {'p_limit': 50}),
+        cloud.featureRpc('star_packs'),
+        cloud.featureRpc('shop'),
+        cloud.featureRpc('inventory'),
+      ]);
+      if (_disposed) return;
+      wallet = Wallet.from(_map(results[0]));
+      history = _list(results[1]).map((e) => WalletEntry.from(_map(e))).toList();
+      packs = _list(results[2]).map((e) => StarPack.from(_map(e))).toList();
+      shop = _list(results[3]).map((e) => ShopItem.from(_map(e))).toList();
+      inventory =
+          _list(results[4]).map((e) => InventoryItem.from(_map(e))).toList();
+    } catch (e) {
+      if (!_disposed) error = '$e';
+    } finally {
+      if (!_disposed) {
+        loading = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<void> loadHistory({int limit = 50}) async {
+    final rows = await _call(
+      () => cloud.featureRpc('wallet_history', {'p_limit': limit}),
+    );
+    history = _list(rows).map((e) => WalletEntry.from(_map(e))).toList();
+    if (!_disposed) notifyListeners();
+  }
+
+  /// Создаёт платёж и возвращает ссылку на оплату ЮKassa.
+  Future<PaymentIntent> buyStars(String packId) async {
+    final res = await _call(
+      () => cloud.featureRpc('stars_create_payment', {'p_pack': packId}),
+    );
+    final intent = PaymentIntent.from(_map(res));
+    return intent.checkoutUrl.isEmpty || intent.checkoutUrl.startsWith('http')
+        ? intent
+        : intent.copyWithCheckoutUrl(
+            '${cloud.config.url.replaceFirst(RegExp(r'/$'), '')}${intent.checkoutUrl}',
+          );
+  }
+
+  Future<void> buyItem(String itemId) async {
+    await _call(() => cloud.featureRpc('buy', {'p_item': itemId}));
+    await refresh();
+  }
+
+  Future<void> equip(String itemId) async {
+    await _call(() => cloud.featureRpc('equip', {'p_item': itemId}));
+    await refresh();
+  }
+
+  Future<void> unequip(String slot) async {
+    await _call(() => cloud.featureRpc('unequip', {'p_slot': slot}));
+    await refresh();
+  }
+
+  Future<void> buyPremium() async {
+    await _call(() => cloud.featureRpc('premium_buy'));
+    await refresh();
+  }
+
+  /// Подарок валютой (coins/stars) или предметом (NFT/стикер).
+  ///
+  /// `peer = 0` — подарок себе; для предмета `peer` обязателен.
+  Future<void> sendGift({
+    int peer = 0,
+    required String kind,
+    int amount = 0,
+    String? itemId,
+    String message = '',
+  }) async {
+    if (kind != 'coins' && kind != 'stars' && kind != 'item') {
+      throw const FormatException('Неизвестный тип подарка');
+    }
+    await _call(
+      () => cloud.featureRpc('gift', {
+        'p_peer': peer,
+        'p_kind': kind,
+        'p_amount': amount,
+        'p_item': itemId,
+        'p_message': message,
+      }),
+    );
+    await refresh();
+  }
+
+  /// Подарки: `in` — полученные, `out` — отправленные.
+  Future<List<Gift>> gifts({String box = 'in', int limit = 50}) async {
+    final rows = await _call(
+      () => cloud.featureRpc('gifts', {'p_box': box, 'p_limit': limit}),
+    );
+    return _list(rows).map((e) => Gift.from(_map(e))).toList();
+  }
+
+  /// Косметика профиля для отображения рядом с именем.
+  Future<Map> cosmetics(int userId) async {
+    final res = await _call(
+      () => cloud.featureRpc('profile_cosmetics', {'p_user': userId}),
+    );
+    return _map(res);
+  }
+
+  /// Начисление кубков за отправку сообщения в чат [chatId].
+  ///
+  /// [nonce] делает начисление идемпотентным; сервер сам ограничивает
+  /// дневной лимит, поэтому повторные вызовы безопасны.
+  Future<int> rewardCoins(int chatId, String nonce) async {
+    if (!signedIn) return 0;
+    final res = await cloud.featureRpc('coins_on_send', {
+      'p_chat': chatId,
+      'p_nonce': nonce,
+    });
+    final awarded = _asInt(res);
+    if (awarded > 0) await refresh();
+    return awarded;
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    cloud.removeSessionListener(_reset);
+    super.dispose();
+  }
+}
+
+int _asInt(Object? value) =>
+    value is num ? value.toInt() : int.tryParse('$value') ?? 0;
+
+Map _map(Object? value) => value is Map ? value : const <String, Object?>{};
+
+List _list(Object? value) => value is List ? value : const [];

@@ -14,7 +14,7 @@ class BrandFooter extends StatelessWidget {
       child: Column(
         children: [
           Text(
-            ryadomCopyright,
+            pingrCopyright,
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 10, color: muted),
           ),
@@ -28,7 +28,7 @@ class BrandFooter extends StatelessWidget {
             onPressed: () async {
               try {
                 if (!await launchUrl(
-                  Uri.parse(ryadomSource),
+                  Uri.parse(pingrSource),
                   mode: LaunchMode.externalApplication,
                 )) {
                   throw const FormatException(
@@ -40,7 +40,7 @@ class BrandFooter extends StatelessWidget {
               }
             },
             child: const Text(
-              'Исходный код · github.com/urbanowner1/Ryadom',
+              'Исходный код · github.com/urbanowner1/Pingr',
               textAlign: TextAlign.center,
             ),
           ),

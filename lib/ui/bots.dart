@@ -359,7 +359,7 @@ class _BotFatherState extends State<BotFatherScreen> {
   List<Map<String, dynamic>> bots = [];
   bool busy = false;
   static const welcome =
-      'Привет! Я PingrFather. Создам бота и выдам URL Ryadom Bot API и токен. Python-бот получает сообщения сам — свой HTTP-сервер и домен не нужны.\n\n/newbot — создать бота\n/mybots — мои боты\n/help — документация';
+      'Привет! Я PingrFather. Создам бота и выдам URL Pingr Bot API и токен. Python-бот получает сообщения сам — свой HTTP-сервер и домен не нужны.\n\n/newbot — создать бота\n/mybots — мои боты\n/help — документация';
   String status = welcome;
   CloudStore? get cloud {
     final store = Scope.of(context).store;
@@ -438,7 +438,7 @@ class _BotFatherState extends State<BotFatherScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(
-          token == null ? 'URL Ryadom Bot API' : 'Бот готов к подключению',
+          token == null ? 'URL Pingr Bot API' : 'Бот готов к подключению',
         ),
         content: SizedBox(
           width: 440,
@@ -447,7 +447,7 @@ class _BotFatherState extends State<BotFatherScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('URL выдаётся Ryadom автоматически:'),
+                const Text('URL выдаётся Pingr автоматически:'),
                 const SizedBox(height: 8),
                 SelectableText(url),
                 TextButton.icon(

@@ -218,7 +218,7 @@ class _AuthState extends State<AuthScreen> {
             register
                 ? 'Выберите, как вас будут видеть в чатах.'
                 : Scope.of(context).store.isCloud
-                ? 'Войдите в свой аккаунт Ryadom.'
+                ? 'Войдите в свой аккаунт Pingr.'
                 : 'Войдите в свой локальный профиль.',
             style: TextStyle(
               fontSize: 13,
@@ -397,7 +397,7 @@ class _AuthState extends State<AuthScreen> {
           ),
           const SizedBox(height: 16),
           Text(
-            'Ryadom $pingrVersion',
+            'Pingr $pingrVersion',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 11,
@@ -459,7 +459,7 @@ class _AuthState extends State<AuthScreen> {
                                             const PingrMark(size: 66),
                                             const SizedBox(height: 26),
                                             Text(
-                                              'Ryadom',
+                                              'Pingr',
                                               style: TextStyle(
                                                 fontSize: 54,
                                                 height: 1.1,
@@ -565,7 +565,7 @@ class _AuthState extends State<AuthScreen> {
                                         PingrMark(size: 36),
                                         SizedBox(width: 11),
                                         Text(
-                                          'Ryadom',
+                                          'Pingr',
                                           style: TextStyle(
                                             fontSize: 25,
                                             fontWeight: FontWeight.w700,

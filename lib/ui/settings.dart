@@ -7,6 +7,7 @@ import '../data/session.dart';
 import 'chat_surface.dart';
 import 'device_settings.dart';
 import 'preference_catalog.dart';
+import 'wallet.dart';
 import 'shared.dart';
 import 'brand_footer.dart';
 import 'motion.dart';
@@ -244,6 +245,19 @@ class _SettingsState extends State<SettingsScreen> {
             child: Column(
               children: [
                 ListTile(
+                  leading: const Icon(CupertinoIcons.star_circle_fill),
+                  title: const Text('Кошелёк'),
+                  subtitle: const Text(
+                    'Кубки, кубки, магазин, подарки и премиум',
+                  ),
+                  trailing: const Icon(CupertinoIcons.chevron_right, size: 14),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const WalletPage()),
+                  ),
+                ),
+                const Divider(indent: 56),
+                ListTile(
                   leading: const Icon(CupertinoIcons.lock_shield),
                   title: const Text('Устройство и связь'),
                   subtitle: const Text(
@@ -267,7 +281,7 @@ class _SettingsState extends State<SettingsScreen> {
                 const Divider(indent: 56),
                 ListTile(
                   leading: const Icon(CupertinoIcons.info_circle),
-                  title: const Text('О Ryadom / Рядом'),
+                  title: const Text('О Pingr / Pingr'),
                   subtitle: const Text(
                     'Версия $pingrVersion · сборка $pingrBuild',
                   ),
@@ -294,7 +308,7 @@ class _SettingsState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 14),
           Text(
-            '${preferenceSpecs.length} настроек · Ryadom $pingrVersion',
+            '${preferenceSpecs.length} настроек · Pingr $pingrVersion',
             textAlign: TextAlign.center,
             style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 11),
           ),
@@ -899,7 +913,7 @@ class _AboutPingr extends StatelessWidget {
   const _AboutPingr();
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: pingrBar(context, title: const Text('О Ryadom / Рядом')),
+    appBar: pingrBar(context, title: const Text('О Pingr / Pingr')),
     body: bounded(
       ListView(
         padding: const EdgeInsets.all(24),
@@ -907,7 +921,7 @@ class _AboutPingr extends StatelessWidget {
           const Center(child: PingrMark(size: 68)),
           const SizedBox(height: 20),
           Text(
-            'Ryadom $pingrVersion',
+            'Pingr $pingrVersion',
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.headlineMedium,
           ),
@@ -943,12 +957,12 @@ class _AboutPingr extends StatelessWidget {
               leading: const Icon(CupertinoIcons.doc_text),
               title: const Text('Лицензии · MIT'),
               subtitle: const Text(
-                'Код Ryadom — MIT; Apple Emoji и зависимости — на отдельных условиях.',
+                'Код Pingr — MIT; Apple Emoji и зависимости — на отдельных условиях.',
               ),
               trailing: const Icon(CupertinoIcons.chevron_right, size: 14),
               onTap: () => showLicensePage(
                 context: context,
-                applicationName: 'Ryadom',
+                applicationName: 'Pingr',
                 applicationVersion: '$pingrVersion ($pingrBuild)',
               ),
             ),
