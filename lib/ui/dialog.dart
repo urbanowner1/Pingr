@@ -16,6 +16,7 @@ import 'media.dart';
 import 'dart:async';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:open_filex/open_filex.dart';
@@ -313,7 +314,7 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
       }
       final restore = editing != null ? beforeEdit : '';
       s.edit(actor, widget.chat.id, restore);
-      if (Platform.isAndroid && s.appearance.haptics)
+      if ((!kIsWeb && Platform.isAndroid) && s.appearance.haptics)
         await HapticFeedback.lightImpact();
       if (!mounted) return;
       input.text = restore;
@@ -1045,7 +1046,7 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
       if (yes != true) return;
       final file = await s.store.attachment(relative);
       if (!mounted) return;
-      if (Platform.isWindows) {
+      if ((!kIsWeb && Platform.isWindows)) {
         if (!await launchUrl(
           Uri.file(file.path, windows: true),
           mode: LaunchMode.externalApplication,
@@ -1762,7 +1763,7 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
         ),
         body: DropTarget(
           enable:
-              Platform.isWindows && !sending && !recording && editing == null,
+              (!kIsWeb && Platform.isWindows) && !sending && !recording && editing == null,
           onDragEntered: (_) => setState(() => dropping = true),
           onDragExited: (_) => setState(() => dropping = false),
           onDragDone: (details) async {

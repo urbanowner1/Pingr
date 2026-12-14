@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'web_runtime_stub.dart' if (dart.library.html) 'web_runtime.dart';
 import 'data/device_runtime.dart';
 import 'ui/device_settings.dart';
 import 'ui/call_overlay.dart';
@@ -19,7 +20,7 @@ import 'ui/theme.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
-  if (args.length == 2 && args.first == '--persistence-probe') {
+  if (!kIsWeb && args.length == 2 && args.first == '--persistence-probe') {
     try {
       await persistenceProbe(args[1]);
       exit(0);
@@ -27,7 +28,7 @@ Future<void> main(List<String> args) async {
       exit(1);
     }
   }
-  if (Platform.isWindows) {
+  if (!kIsWeb && Platform.isWindows) {
     await windowManager.ensureInitialized();
     await windowManager.waitUntilReadyToShow(
       const WindowOptions(
@@ -76,16 +77,19 @@ Future<void> main(List<String> args) async {
     );
     return;
   }
-  final store = await Store.open();
-  final session = Session.connected(
-    store,
-    defaultCloud,
-    credentialVault: const SystemCredentialVault(),
-  );
+  final session = kIsWeb
+      ? Session.web(defaultCloud, browserTransport,
+          credentialVault: const SystemCredentialVault())
+      : Session.connected(await Store.open(), defaultCloud,
+          credentialVault: const SystemCredentialVault());
   try {
     await session.restore();
   } catch (_) {
     /* Allow sign-in if OS storage is unavailable. */
+  }
+  if (kIsWeb) {
+    runApp(Pingr(session: session));
+    return;
   }
   final services = AppServices(session);
   try {
@@ -120,6 +124,8 @@ class Pingr extends StatefulWidget {
 class _PingrState extends State<Pingr> with WidgetsBindingObserver {
   final _messenger = GlobalKey<ScaffoldMessengerState>();
   String _lastCallError = '';
+  late bool _register = currentScreen() == '/reg/';
+
   void _callFeedback() {
     final text = widget.services?.calls.error ?? '';
     if (text.isEmpty) {
@@ -167,6 +173,12 @@ class _PingrState extends State<Pingr> with WidgetsBindingObserver {
       animation: widget.session,
       builder: (context, _) {
         final a = widget.session.appearance;
+        final signedIn = widget.session.active != null;
+        if (kIsWeb) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) showScreen(signedIn ? '/chat/' : (_register ? '/reg/' : '/login/'));
+          });
+        }
 
         return DynamicColorBuilder(
           builder: (light, dark) => MaterialApp(
@@ -213,8 +225,14 @@ class _PingrState extends State<Pingr> with WidgetsBindingObserver {
               'dark' || 'black' => ThemeMode.dark,
               _ => ThemeMode.system,
             },
-            home: widget.session.active == null
-                ? const AuthScreen()
+            home: !signedIn
+                ? AuthScreen(
+                    initialRegister: _register,
+                    onRegisterChanged: kIsWeb ? (value) {
+                      _register = value;
+                      showScreen(value ? '/reg/' : '/login/');
+                    } : null,
+                  )
                 : const HomeScreen(),
           ),
         );

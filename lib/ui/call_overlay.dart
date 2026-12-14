@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import '../data/calls.dart';
@@ -91,7 +92,7 @@ class CallOverlay extends StatelessWidget {
                                       : CupertinoIcons.mic,
                                 ),
                               ),
-                              if (Platform.isAndroid)
+                              if (!kIsWeb && Platform.isAndroid)
                                 IconButton.filledTonal(
                                   tooltip: 'Динамик',
                                   onPressed: call.busy

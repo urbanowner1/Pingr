@@ -8,7 +8,14 @@ import '../app_info.dart';
 
 class AuthScreen extends StatefulWidget {
   final bool additional;
-  const AuthScreen({super.key, this.additional = false});
+  final bool initialRegister;
+  final ValueChanged<bool>? onRegisterChanged;
+  const AuthScreen({
+    super.key,
+    this.additional = false,
+    this.initialRegister = false,
+    this.onRegisterChanged,
+  });
   @override
   State<AuthScreen> createState() => _AuthState();
 }
@@ -19,7 +26,8 @@ class _AuthState extends State<AuthScreen> {
       name = TextEditingController(),
       handle = TextEditingController();
   GlobalKey<FormState> formKey = GlobalKey<FormState>();
-  bool register = false, busy = false, showPassword = false, attempted = false;
+  late bool register = widget.initialRegister;
+  bool busy = false, showPassword = false, attempted = false;
   int avatar = 0;
   String? error;
 
@@ -272,6 +280,7 @@ class _AuthState extends State<AuthScreen> {
                   error = null;
                   formKey = GlobalKey<FormState>();
                 });
+                widget.onRegisterChanged?.call(value);
               },
             ),
           ),

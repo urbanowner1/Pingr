@@ -12,14 +12,15 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 class Session extends ChangeNotifier {
-  final Store localStore;
+  final Store? _localStore;
+  Store get localStore => _localStore!;
   ChatStore store;
   CloudConfig? cloudConfig;
   final CredentialVault? credentialVault;
-  Session(this.localStore, {this.cloudConfig, this.credentialVault})
-    : store = localStore;
-  Session.connected(this.localStore, CloudConfig config, {this.credentialVault})
-    : cloudConfig = config,
+  Session(Store localStore, {this.cloudConfig, this.credentialVault})
+    : _localStore = localStore, store = localStore;
+  Session.connected(Store localStore, CloudConfig config, {this.credentialVault})
+    : _localStore = localStore, cloudConfig = config,
       store = CloudStore(
         config,
         Directory(
@@ -31,6 +32,20 @@ class Session extends ChangeNotifier {
       ) {
     _wireCloud();
   }
+  Session.web(CloudConfig config, CloudTransport transport, {this.credentialVault})
+    : _localStore = null,
+      cloudConfig = config,
+      store = CloudStore(
+        config,
+        _BrowserRoot(),
+        transport: transport,
+        preferenceCache: PreferenceCache(null),
+        sessions: credentialVault == null ? null : SavedSessions(credentialVault, config.url),
+      ) {
+    _wireCloud();
+  }
+
+  final _browserChatCache = PreferenceCache(null);
   Timer? _heartbeatTimer;
   bool _heartbeatBusy = false;
   bool _disposed = false;
@@ -43,6 +58,7 @@ class Session extends ChangeNotifier {
   Map<String, dynamic> chatState = {};
   Future<void> _chatWrites = Future.value();
   PreferenceCache get _chatCache =>
+      _localStore == null ? _browserChatCache :
       PreferenceCache(Directory(p.join(store.root.path, 'chat-state')));
   String secretKey(String name) =>
       'pingr.device.${cloudConfig == null ? 'local' : Uri.parse(cloudConfig!.url).host}.${active?.id ?? 0}.$name';
@@ -87,7 +103,7 @@ class Session extends ChangeNotifier {
     String path,
     ChatStore target,
   ) {
-    final cache = PreferenceCache(
+    final cache = _localStore == null ? _browserChatCache : PreferenceCache(
       Directory(p.join(target.root.path, 'chat-state')),
     );
     final next = _chatWrites.catchError((Object _) {}).then((_) async {
@@ -304,6 +320,7 @@ class Session extends ChangeNotifier {
   }
 
   Future<void> useCloud(CloudConfig config) async {
+    if (_localStore == null) throw StateError('Сервер веб-версии задан при сборке');
     if (active != null) throw StateError('Сначала выйдите из профиля');
     await config.save(localStore.root);
     cloudConfig = config;
@@ -323,6 +340,7 @@ class Session extends ChangeNotifier {
   }
 
   Future<void> useLocal() async {
+    if (_localStore == null) return;
     await lock();
     _clearDrafts();
     unlocked.clear();
@@ -383,4 +401,11 @@ class Scope extends InheritedNotifier<Session> {
     : super(notifier: session);
   static Session of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<Scope>()!.notifier!;
+}
+
+class _BrowserRoot implements Directory {
+  @override
+  String get path => '';
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
