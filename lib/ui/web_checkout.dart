@@ -7,7 +7,8 @@ import '../data/wallet.dart';
 
 class WebCheckout extends StatefulWidget {
   final String? selectedPack;
-  const WebCheckout({super.key, this.selectedPack});
+  final bool embedded;
+  const WebCheckout({super.key, this.selectedPack, this.embedded = false});
 
   @override
   State<WebCheckout> createState() => _WebCheckoutState();
@@ -40,27 +41,84 @@ class _WebCheckoutState extends State<WebCheckout> {
     if (user == null) return;
     await showDialog<void>(
       context: context,
-      builder: (dialog) => AlertDialog(
-        title: const Text('Оплата через СБП'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Пакет: ${pack.totalStars} кубков'),
-              Text('Получатель: @${user.username}'),
-              Text('Итого: ${_price(pack)}'),
-              const SizedBox(height: 12),
-              const Text('Оплата временно недоступна. Деньги не списаны.'),
-              const SizedBox(height: 12),
-              const _Policies(),
-            ],
+      builder: (dialog) {
+        final theme = Theme.of(dialog);
+        final colors = theme.colorScheme;
+        return Dialog(
+          insetPadding: const EdgeInsets.all(20),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.account_balance_outlined, color: colors.primary),
+                      const SizedBox(width: 10),
+                      Expanded(child: Text('Оплата через СБП', style: theme.textTheme.titleLarge)),
+                      IconButton(
+                        tooltip: 'Закрыть',
+                        onPressed: () => Navigator.pop(dialog),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: colors.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _SummaryRow(label: 'Будет начислено', value: '${pack.totalStars} кубков'),
+                          const SizedBox(height: 10),
+                          _SummaryRow(label: 'Аккаунт', value: '@${user.username}'),
+                          const Divider(height: 26),
+                          _SummaryRow(label: 'Итого', value: _price(pack), strong: true),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: colors.secondaryContainer,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.info_outline, color: colors.onSecondaryContainer, size: 20),
+                        const SizedBox(width: 10),
+                        Expanded(child: Text(
+                          'Оплата временно недоступна. Деньги не списаны.',
+                          style: TextStyle(color: colors.onSecondaryContainer),
+                        )),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const _Policies(),
+                  const SizedBox(height: 4),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(dialog),
+                    child: const Text('Понятно'),
+                  ),
+                ],
+              ),
+            ),
           ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Закрыть')),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -68,6 +126,84 @@ class _WebCheckoutState extends State<WebCheckout> {
   Widget build(BuildContext context) {
     final user = Scope.of(context).active;
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final content = LayoutBuilder(
+      builder: (context, bounds) {
+        final wide = bounds.maxWidth >= 700;
+        final padding = wide ? 28.0 : 16.0;
+        final width = (bounds.maxWidth - padding * 2).clamp(0, 1000).toDouble();
+        return Center(
+          child: SizedBox(
+            width: width,
+            child: FutureBuilder<List<StarPack>>(
+              future: _catalogue,
+              builder: (context, snapshot) {
+                final packs = [...?snapshot.data];
+                final index = packs.indexWhere((pack) => pack.id == widget.selectedPack);
+                if (index > 0) packs.insert(0, packs.removeAt(index));
+                return ListView(
+                  padding: EdgeInsets.symmetric(vertical: padding),
+                  children: [
+                    Container(
+                      padding: EdgeInsets.all(padding),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(24),
+                        gradient: LinearGradient(
+                          colors: [colors.surfaceContainerHigh, colors.primaryContainer.withValues(alpha: .36)],
+                        ),
+                        border: Border.all(color: colors.outlineVariant),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Пополнить баланс', style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+                          const SizedBox(height: 8),
+                          const Text('Кубки для подарков и премиум-функций. Разовая покупка без автопродления.'),
+                          if (user != null) ...[
+                            const SizedBox(height: 12),
+                            Text('Получатель · @${user.username}', style: theme.textTheme.labelLarge),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    if (snapshot.connectionState != ConnectionState.done)
+                      const Center(child: CircularProgressIndicator())
+                    else if (snapshot.hasError)
+                      OutlinedButton(
+                        onPressed: () => setState(() => _catalogue = _load()),
+                        child: const Text('Не удалось загрузить тарифы. Повторить'),
+                      )
+                    else if (packs.isEmpty)
+                      const Text('Сейчас нет доступных пакетов.')
+                    else
+                      Wrap(
+                        spacing: 14,
+                        runSpacing: 14,
+                        children: [
+                          for (final pack in packs)
+                            SizedBox(
+                              width: wide ? (width - 14) / 2 : width,
+                              child: _PackCard(
+                                pack: pack,
+                                price: _price(pack),
+                                selected: pack.id == widget.selectedPack,
+                                onPay: user == null ? null : () => _checkout(pack),
+                              ),
+                            ),
+                        ],
+                      ),
+                    const SizedBox(height: 12),
+                    const _Policies(),
+                  ],
+                );
+              },
+            ),
+          ),
+        );
+      },
+    );
+    if (widget.embedded) return content;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Покупка кубков'),
@@ -78,59 +214,77 @@ class _WebCheckoutState extends State<WebCheckout> {
           ),
         ],
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
-          child: FutureBuilder<List<StarPack>>(
-            future: _catalogue,
-            builder: (context, snapshot) {
-              final packs = snapshot.data ?? const <StarPack>[];
-              return ListView(
-                padding: const EdgeInsets.all(24),
-                children: [
-                  Text('Выберите пакет кубков', style: theme.textTheme.headlineSmall),
-                  if (user != null) Text('Кубки будут начислены на аккаунт @${user.username}.'),
-                  const SizedBox(height: 8),
-                  const Text('Кубки можно использовать для подарков и премиум-функций. Покупка разовая, без подписки и автопродления.'),
-                  const SizedBox(height: 20),
-                  if (snapshot.connectionState != ConnectionState.done)
-                    const Center(child: CircularProgressIndicator())
-                  else if (snapshot.hasError)
-                    OutlinedButton(
-                      onPressed: () => setState(() => _catalogue = _load()),
-                      child: const Text('Не удалось загрузить тарифы. Повторить'),
-                    )
-                  else if (packs.isEmpty)
-                    const Text('Сейчас нет доступных пакетов.')
-                  else
-                    for (final pack in packs)
-                      Card(
-                        elevation: pack.id == widget.selectedPack ? 3 : null,
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('${pack.stars} кубков · ${_price(pack)}', style: theme.textTheme.titleLarge),
-                              if (pack.bonusStars > 0) Text('Бонус: +${pack.bonusStars} кубков'),
-                              Text('Будет начислено: ${pack.totalStars} кубков'),
-                              const SizedBox(height: 10),
-                              FilledButton(
-                                onPressed: user == null ? null : () => _checkout(pack),
-                                child: Text('Оплатить через СБП · ${_price(pack)}'),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                  const SizedBox(height: 12),
-                  const _Policies(),
-                ],
-              );
-            },
-          ),
-        ),
+      body: content,
+    );
+  }
+}
+
+class _PackCard extends StatelessWidget {
+  final StarPack pack;
+  final String price;
+  final bool selected;
+  final VoidCallback? onPay;
+  const _PackCard({required this.pack, required this.price, required this.selected, required this.onPay});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        color: colors.surfaceContainer,
+        border: Border.all(color: selected ? colors.primary : colors.outlineVariant),
       ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(color: colors.primaryContainer, borderRadius: BorderRadius.circular(12)),
+                child: Icon(Icons.emoji_events_outlined, color: colors.onPrimaryContainer),
+              ),
+              const SizedBox(width: 12),
+              Expanded(child: Text('${pack.stars} кубков', style: theme.textTheme.titleMedium)),
+              Text(price, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            pack.bonusStars > 0
+                ? '+${pack.bonusStars} бонусом · всего ${pack.totalStars}'
+                : 'Начислим ${pack.totalStars} кубков',
+            style: TextStyle(color: colors.onSurfaceVariant),
+          ),
+          const SizedBox(height: 14),
+          FilledButton(onPressed: onPay, child: const Text('Оплатить через СБП')),
+        ],
+      ),
+    );
+  }
+}
+
+class _SummaryRow extends StatelessWidget {
+  final String label, value;
+  final bool strong;
+  const _SummaryRow({required this.label, required this.value, this.strong = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: Text(label, style: TextStyle(color: theme.colorScheme.onSurfaceVariant))),
+        const SizedBox(width: 12),
+        Flexible(
+          child: Text(value, textAlign: TextAlign.end,
+              style: strong ? theme.textTheme.titleLarge : theme.textTheme.labelLarge),
+        ),
+      ],
     );
   }
 }

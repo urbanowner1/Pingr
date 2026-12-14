@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -6,6 +7,7 @@ import '../data/wallet.dart';
 import '../data/wallet_controller.dart';
 import '../data/cloud_store.dart';
 import 'shared.dart';
+import 'web_checkout.dart';
 import 'user_profile.dart';
 import '../data/models.dart';
 import '../data/validation.dart';
@@ -168,7 +170,9 @@ class _WalletPageState extends State<WalletPage>
                           busy: _busy,
                           onRefresh: () => _run((x) => x.refresh()),
                         ),
-                        _PacksTab(
+                        if (kIsWeb)
+                          WebCheckout(embedded: true, selectedPack: widget.selectedPack)
+                        else _PacksTab(
                           wallet: c,
                           busy: _busy,
                           onBuy: (pack) => _buyStars(pack),
