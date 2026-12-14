@@ -5,6 +5,7 @@ import '../data/models.dart';
 import '../data/session.dart';
 import '../data/search_target.dart';
 import 'shared.dart';
+import 'user_profile.dart';
 
 List<SearchTarget> recentSearches(Session session) {
   final raw = session.option<List>('recentSearches', const []);
@@ -147,8 +148,16 @@ class _SearchPaneState extends State<SearchPane> {
       overflow: TextOverflow.ellipsis,
     ),
     onTap: opening ? null : () => pick(target),
-    trailing: recent
-        ? IconButton(
+    trailing: target.user != null || recent ? Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (target.user != null)
+          IconButton(
+            tooltip: 'Открыть профиль',
+            icon: const Icon(CupertinoIcons.person_crop_circle),
+            onPressed: () => showPingrProfile(context, target.user!, onChat: () => pick(target)),
+          ),
+        if (recent) IconButton(
             tooltip: 'Убрать из недавних',
             icon: const Icon(CupertinoIcons.xmark, size: 16),
             onPressed: () async {
@@ -162,8 +171,9 @@ class _SearchPaneState extends State<SearchPane> {
               );
               if (mounted) setState(() {});
             },
-          )
-        : null,
+          ),
+      ],
+    ) : null,
   );
   Widget heading(String text, {bool clear = false}) => Padding(
     padding: const EdgeInsets.fromLTRB(18, 16, 10, 6),

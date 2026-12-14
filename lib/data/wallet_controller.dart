@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'cloud_store.dart';
 import 'wallet.dart';
+import 'models.dart';
+import 'validation.dart';
 
 /// Кошелёк, магазин и премиум поверх RPC из миграции 009.
 ///
@@ -115,6 +117,21 @@ class WalletController extends ChangeNotifier {
   Future<void> buyPremium() async {
     await _call(() => cloud.featureRpc('premium_buy'));
     await refresh();
+  }
+
+  Future<User> giftRecipient(String username) async {
+    final name = normalizedUsername(username);
+    final error = validateUsername(name);
+    if (error != null) throw FormatException(error);
+    final actor = cloud.actor;
+    final matches = await _call(() => cloud.findUsers(name));
+    if (_disposed || actor == null || cloud.actor != actor) {
+      throw const FormatException('Аккаунт изменился. Откройте подарки снова.');
+    }
+    for (final user in matches) {
+      if (user.username == name) return user;
+    }
+    throw FormatException('Пользователь @$name не найден');
   }
 
   /// Подарок валютой (coins/stars) или предметом (NFT/стикер).

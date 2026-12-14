@@ -27,6 +27,7 @@ import '../data/models.dart';
 import '../data/polls.dart';
 import '../data/session.dart';
 import 'shared.dart';
+import 'user_profile.dart';
 import 'bot_buttons.dart';
 import 'motion.dart';
 import 'chat_surface.dart';
@@ -1676,7 +1677,9 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
       child: Scaffold(
         appBar: pingrBar(
           context,
-          title: Row(
+          title: InkWell(
+            onTap: widget.peer == null ? null : () => showPingrProfile(context, widget.peer!),
+            child: Row(
             children: [
               Avatar(
                 saved: c.isSelf,
@@ -1740,6 +1743,7 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
                 ),
               ),
             ],
+            ),
           ),
           actions: [
             if (!c.isSelf && !botChat)

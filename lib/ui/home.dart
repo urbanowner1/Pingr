@@ -8,6 +8,7 @@ import 'auth.dart';
 import 'dialog.dart';
 import 'settings.dart';
 import 'shared.dart';
+import 'user_profile.dart';
 import 'motion.dart';
 import 'search.dart';
 import '../data/search_target.dart';
@@ -350,7 +351,10 @@ class _HomeState extends State<HomeScreen> {
               child: Row(
                 children: [
                   if (a.showAvatars) ...[
-                    Avatar(
+                    GestureDetector(
+                      onTap: users[chat.peerId] == null ? null : () =>
+                          showPingrProfile(context, users[chat.peerId]!, onChat: () => open(chat)),
+                      child: Avatar(
                       saved: chat.isSelf,
                       user: users[chat.peerId],
                       size: a.avatarSize,
@@ -359,6 +363,7 @@ class _HomeState extends State<HomeScreen> {
                           !chat.isSelf &&
                           !chat.isBot &&
                           session.online(chat.peerId),
+                      ),
                     ),
                     const SizedBox(width: 13),
                   ],

@@ -6,13 +6,17 @@ import '../data/wallet.dart';
 import '../data/wallet_controller.dart';
 import '../data/cloud_store.dart';
 import 'shared.dart';
+import 'user_profile.dart';
+import '../data/models.dart';
+import '../data/validation.dart';
 
 /// Экран кошелька: баланс, магазин кубков, товары, инвентарь, подарки.
 ///
 /// Все суммы и списания выполняет сервер (RPC миграции 009); экран только
 /// показывает состояние [WalletController] и вызывает его методы.
 class WalletPage extends StatefulWidget {
-  const WalletPage({super.key});
+  final String? giftRecipient;
+  const WalletPage({super.key, this.giftRecipient});
 
   @override
   State<WalletPage> createState() => _WalletPageState();
@@ -20,7 +24,7 @@ class WalletPage extends StatefulWidget {
 
 class _WalletPageState extends State<WalletPage>
     with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 6, vsync: this);
+  late final TabController _tabs = TabController(length: 6, vsync: this, initialIndex: widget.giftRecipient == null ? 0 : 4);
   WalletController? _wallet;
   String? _error;
   bool _busy = false;
@@ -150,7 +154,7 @@ class _WalletPageState extends State<WalletPage>
                           onEquip: (item) =>
                               _run((x) => x.equip(item.itemId)),
                         ),
-                        _GiftsTab(wallet: c, busy: _busy),
+                        _GiftsTab(wallet: c, busy: _busy, recipient: widget.giftRecipient),
                         _HistoryTab(wallet: c),
                       ],
                     ),
@@ -421,7 +425,7 @@ class _InventoryTab extends StatelessWidget {
             subtitle: Text(
               [
                 item.serial != null ? 'Сeрийный № ${item.serial}' : 'Предмет',
-                if (item.fromUser != null) 'от пользователя ${item.fromUser}',
+                if (item.fromUser != null) 'Подарок',
               ].join(' · '),
             ),
             trailing: item.equipped
@@ -441,7 +445,8 @@ class _GiftsTab extends StatefulWidget {
   final WalletController? wallet;
   final bool busy;
 
-  const _GiftsTab({required this.wallet, required this.busy});
+  final String? recipient;
+  const _GiftsTab({required this.wallet, required this.busy, this.recipient});
 
   @override
   State<_GiftsTab> createState() => _GiftsTabState();
@@ -449,6 +454,9 @@ class _GiftsTab extends StatefulWidget {
 
 class _GiftsTabState extends State<_GiftsTab> {
   List<Gift>? _rows;
+  final _people = <int, User>{};
+  bool _sending = false;
+  int _loadVersion = 0;
   String _box = 'in';
   String? _error;
   bool _loading = false;
@@ -462,38 +470,57 @@ class _GiftsTabState extends State<_GiftsTab> {
   Future<void> _load() async {
     final c = widget.wallet;
     if (c == null) return;
+    final load = ++_loadVersion;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
       final rows = await c.gifts(box: _box);
-      if (mounted) setState(() => _rows = rows);
+      List<User> people = const [];
+      try { people = await c.cloud.users(); } catch (_) {}
+      if (mounted && load == _loadVersion) setState(() {
+        for (final user in people) {
+          _people[user.id] = user;
+        }
+        _rows = rows;
+      });
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted && load == _loadVersion) setState(() => _error = '$e');
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && load == _loadVersion) setState(() => _loading = false);
     }
   }
 
   Future<void> _send() async {
     final c = widget.wallet;
-    if (c == null || widget.busy) return;
-    final draft = await showDialog<_GiftDraft>(
-      context: context,
-      builder: (_) => const _GiftDialog(),
-    );
-    if (draft == null || !mounted) return;
+    if (c == null || widget.busy || _sending) return;
+    setState(() => _sending = true);
     try {
+      final draft = await showDialog<_GiftDraft>(
+        context: context,
+        builder: (_) => _GiftDialog(
+          recipient: widget.recipient,
+          items: c.inventory,
+        ),
+      );
+      if (draft == null || !mounted) return;
+      final recipient = draft.username == null
+          ? null : await c.giftRecipient(draft.username!);
+      if (!mounted || !identical(c, widget.wallet)) return;
+      if (recipient != null) _people[recipient.id] = recipient;
       await c.sendGift(
-        peer: draft.peer,
+        peer: recipient?.id ?? 0,
         kind: draft.kind,
         amount: draft.amount,
+        itemId: draft.itemId,
         message: draft.message,
       );
-      await _load();
+      if (mounted) await _load();
     } catch (e) {
       if (mounted) report(context, e);
+    } finally {
+      if (mounted) setState(() => _sending = false);
     }
   }
 
@@ -522,7 +549,7 @@ class _GiftsTabState extends State<_GiftsTab> {
               ),
               const Spacer(),
               FilledButton.tonalIcon(
-                onPressed: widget.busy ? null : _send,
+                onPressed: widget.busy || _sending ? null : _send,
                 icon: const Icon(CupertinoIcons.gift, size: 18),
                 label: const Text('Подарить'),
               ),
@@ -557,9 +584,13 @@ class _GiftsTabState extends State<_GiftsTab> {
                           : g.kind == 'coins'
                           ? 'кубков'
                           : '';
-                      final who = g.isOutgoing
-                          ? (g.toSelf ? 'себе' : 'пользователю ${g.recipientId}')
-                          : 'от пользователя ${g.senderId}';
+                      final peer = _people[g.isOutgoing ? g.recipientId : g.senderId];
+                      final username = peer == null ? null : '@${peer.username}';
+                      final who = g.toSelf
+                          ? 'себе'
+                          : username == null
+                          ? 'Профиль недоступен'
+                          : g.isOutgoing ? 'для $username' : 'от $username';
                       return Card(
                         child: ListTile(
                           leading: Icon(icon),
@@ -571,6 +602,7 @@ class _GiftsTabState extends State<_GiftsTab> {
                           subtitle: Text(
                             [who, if (g.message.isNotEmpty) g.message].join(' · '),
                           ),
+                          onTap: peer == null ? null : () => showPingrProfile(context, peer),
                           trailing: Text(_formatDate(g.createdAt)),
                         ),
                       );
@@ -584,12 +616,13 @@ class _GiftsTabState extends State<_GiftsTab> {
 }
 
 class _GiftDraft {
-  final int peer;
+  final String? username, itemId;
   final String kind;
   final int amount;
   final String message;
   const _GiftDraft({
-    required this.peer,
+    required this.username,
+    required this.itemId,
     required this.kind,
     required this.amount,
     required this.message,
@@ -597,14 +630,18 @@ class _GiftDraft {
 }
 
 class _GiftDialog extends StatefulWidget {
-  const _GiftDialog();
+  final String? recipient;
+  final List<InventoryItem> items;
+  const _GiftDialog({required this.recipient, required this.items});
 
   @override
   State<_GiftDialog> createState() => _GiftDialogState();
 }
 
 class _GiftDialogState extends State<_GiftDialog> {
-  final _peer = TextEditingController();
+  late final _peer = TextEditingController(text: widget.recipient == null ? null : '@${widget.recipient}');
+  bool _self = false;
+  String? _itemId;
   final _amount = TextEditingController(text: '10');
   final _message = TextEditingController();
   String _kind = 'coins';
@@ -619,9 +656,14 @@ class _GiftDialogState extends State<_GiftDialog> {
   }
 
   void _submit() {
-    final peer = int.tryParse(_peer.text.trim()) ?? 0;
-    if (peer < 0) {
-      setState(() => _error = 'ID получателя должен быть положительным');
+    final username = _self ? null : normalizedUsername(_peer.text);
+    final invalid = username == null ? null : validateUsername(username);
+    if (invalid != null) {
+      setState(() => _error = invalid);
+      return;
+    }
+    if (_kind == 'item' && _itemId == null) {
+      setState(() => _error = 'Выберите предмет из инвентаря');
       return;
     }
     final amount = _kind == 'item' ? 0 : int.tryParse(_amount.text.trim()) ?? 0;
@@ -632,7 +674,8 @@ class _GiftDialogState extends State<_GiftDialog> {
     Navigator.pop(
       context,
       _GiftDraft(
-        peer: peer,
+        username: username,
+        itemId: _kind == 'item' ? _itemId : null,
         kind: _kind,
         amount: amount,
         message: _message.text.trim(),
@@ -656,16 +699,38 @@ class _GiftDialogState extends State<_GiftDialog> {
                 DropdownMenuItem(value: 'stars', child: Text('Кубки')),
                 DropdownMenuItem(value: 'item', child: Text('Предмет')),
               ],
-              onChanged: (v) => setState(() => _kind = v ?? 'coins'),
+              onChanged: (v) => setState(() {
+                _kind = v ?? 'coins';
+                if (_kind == 'item') _self = false;
+              }),
             ),
             const SizedBox(height: 10),
-            TextField(
-              controller: _peer,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'ID получателя (0 — себе)',
+            if (!_self)
+              TextField(
+                controller: _peer,
+                decoration: const InputDecoration(
+                  labelText: 'Юзернейм получателя',
+                  hintText: '@username',
+                ),
               ),
-            ),
+            if (_kind != 'item')
+              CheckboxListTile(
+                value: _self,
+                onChanged: (value) => setState(() => _self = value ?? false),
+                title: const Text('Подарить себе'),
+              ),
+            if (_kind == 'item')
+              DropdownButtonFormField<String>(
+                value: _itemId,
+                decoration: const InputDecoration(labelText: 'Предмет из инвентаря'),
+                items: [
+                  for (final item in {for (final item in widget.items)
+                    if (!item.equipped) item.itemId: item}.values)
+                    DropdownMenuItem(value: item.itemId,
+                      child: Text(item.title.isEmpty ? item.itemId : item.title)),
+                ],
+                onChanged: (value) => setState(() => _itemId = value),
+              ),
             if (_kind != 'item') ...[
               const SizedBox(height: 10),
               TextField(
