@@ -16,6 +16,7 @@ class WebCheckout extends StatefulWidget {
 
 class _WebCheckoutState extends State<WebCheckout> {
   Future<List<StarPack>>? _catalogue;
+  Future<List<ShopItem>>? _products;
   int? _customAmount;
   bool _customAmountEntered = false;
 
@@ -30,10 +31,21 @@ class _WebCheckoutState extends State<WebCheckout> {
       ..sort((first, second) => first.priceRub.compareTo(second.priceRub));
   }
 
+  Future<List<ShopItem>> _loadProducts() async {
+    final store = Scope.of(context).store;
+    if (store is! CloudStore) throw StateError('Войдите в аккаунт Pingr');
+    final rows = await store.featureRpc('shop');
+    return (rows as List)
+        .map((row) => ShopItem.from(row as Map))
+        .where((item) => item.currency == 'stars' && !item.soldOut)
+        .toList();
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _catalogue ??= _load();
+    _products ??= _loadProducts();
   }
 
   String _price(StarPack pack) => '${pack.priceRub.toStringAsFixed(pack.priceRub % 1 == 0 ? 0 : 2).replaceAll('.', ',')} ₽';
@@ -242,6 +254,49 @@ class _WebCheckoutState extends State<WebCheckout> {
                             ),
                         ],
                       ),
+                    const SizedBox(height: 26),
+                    Text('На что потратить кубки', style: theme.textTheme.titleLarge),
+                    const SizedBox(height: 4),
+                    Text('Товары из магазина Pingr', style: theme.textTheme.bodyMedium),
+                    const SizedBox(height: 10),
+                    FutureBuilder<List<ShopItem>>(
+                      future: _products,
+                      builder: (context, products) {
+                        if (products.connectionState != ConnectionState.done) {
+                          return const LinearProgressIndicator();
+                        }
+                        if (products.hasError) {
+                          return OutlinedButton(
+                            onPressed: () => setState(() => _products = _loadProducts()),
+                            child: const Text('Не удалось загрузить товары. Повторить'),
+                          );
+                        }
+                        final items = products.data ?? const <ShopItem>[];
+                        if (items.isEmpty) return const Text('Сейчас нет товаров за купленные кубки.');
+                        return Card(
+                          child: Column(
+                            children: [
+                              for (final item in items)
+                                ListTile(
+                                  leading: const Icon(Icons.shopping_bag_outlined),
+                                  title: Text(item.title.isEmpty ? item.id : item.title),
+                                  subtitle: item.description.isEmpty && !item.premiumOnly
+                                      ? null
+                                      : Text([
+                                          if (item.description.isNotEmpty) item.description,
+                                          if (item.premiumOnly) 'Доступно с премиумом',
+                                        ].join(' · ')),
+                                  trailing: Text('${item.price} кубков', style: theme.textTheme.labelLarge),
+                                ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                    TextButton(
+                      onPressed: () => launchUrl(Uri.https('web.pingr.pw', '/account/'), webOnlyWindowName: '_self'),
+                      child: const Text('Личный кабинет → Магазин'),
+                    ),
                     const SizedBox(height: 12),
                     const _Policies(),
                   ],
