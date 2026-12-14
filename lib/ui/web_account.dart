@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../web_runtime_stub.dart' if (dart.library.html) '../web_runtime.dart';
 import '../data/cloud_store.dart';
 import '../data/session.dart';
+import 'wallet.dart';
 
 class WebAccount extends StatefulWidget {
   final bool showDownloads;
@@ -55,9 +56,10 @@ class _WebAccountState extends State<WebAccount> {
 
   @override
   Widget build(BuildContext context) {
+    if (!widget.showDownloads) return const WalletPage(webAccount: true);
     final user = Scope.of(context).active;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.showDownloads ? 'Скачать Pingr' : 'Личный кабинет')),
+      appBar: AppBar(title: const Text('Скачать Pingr')),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 520),
@@ -68,11 +70,8 @@ class _WebAccountState extends State<WebAccount> {
               Text(user?.displayName ?? 'Pingr', style: Theme.of(context).textTheme.headlineSmall),
               if (user != null) Text('@${user.username}'),
               const SizedBox(height: 16),
-              if (widget.showDownloads) ...[
                 FilledButton(onPressed: _busy ? null : () => _download('android'), child: const Text('Скачать APK для Android ARM64')),
                 OutlinedButton(onPressed: _busy ? null : () => _download('windows'), child: const Text('Скачать для Windows')),
-              ] else
-                FilledButton(onPressed: () => _open('/downloads/'), child: const Text('Скачать приложение')),
               OutlinedButton(onPressed: () => _open('/buy/'), child: const Text('Тарифы и покупка кубков')),
               TextButton(onPressed: () => _open('/chat/'), child: const Text('Открыть чаты')),
               if (_error != null) Text(_error!),

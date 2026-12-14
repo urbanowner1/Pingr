@@ -17,8 +17,9 @@ import '../data/validation.dart';
 class WalletPage extends StatefulWidget {
   final String? giftRecipient;
   final bool startOnPacks;
+  final bool webAccount;
   final String? selectedPack;
-  const WalletPage({super.key, this.giftRecipient, this.startOnPacks = false, this.selectedPack});
+  const WalletPage({super.key, this.giftRecipient, this.startOnPacks = false, this.selectedPack, this.webAccount = false});
 
   @override
   State<WalletPage> createState() => _WalletPageState();
@@ -96,14 +97,28 @@ class _WalletPageState extends State<WalletPage>
     }
   }
 
+  Future<void> _openAccountPage(String path) async {
+    await launchUrl(Uri.base.resolve(path), webOnlyWindowName: '_self');
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = _wallet;
+    final user = widget.webAccount ? Scope.of(context).active : null;
     return Scaffold(
       appBar: pingrBar(
         context,
-        title: const Text('Кошелёк'),
+        title: Text(widget.webAccount ? 'Личный кабинет' : 'Кошелёк'),
         actions: [
+          if (widget.webAccount)
+            PopupMenuButton<String>(
+              tooltip: 'Разделы Pingr',
+              onSelected: _openAccountPage,
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: '/chat/', child: Text('Чаты')),
+                PopupMenuItem(value: '/downloads/', child: Text('Скачать Pingr')),
+              ],
+            ),
           IconButton(
             tooltip: 'Обновить',
             onPressed: c == null || _busy ? null : () => _run((x) => x.refresh()),
@@ -120,6 +135,17 @@ class _WalletPageState extends State<WalletPage>
             )
           : Column(
               children: [
+                if (user != null)
+                  ListTile(
+                    leading: Avatar(user: user),
+                    title: Text(user.displayName),
+                    subtitle: Text('@${user.username}'),
+                  ),
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Text(_error!, textAlign: TextAlign.center),
+                  ),
                 TabBar(
                   controller: _tabs,
                   isScrollable: true,
