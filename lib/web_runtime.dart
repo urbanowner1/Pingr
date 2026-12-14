@@ -11,7 +11,7 @@ String currentScreen() {
 
 void showScreen(String path) {
   final location = html.window.location;
-  if (location.pathname == path && location.hash.isEmpty && location.search.isEmpty) return;
+  if (location.pathname == path && (location.hash ?? '').isEmpty && (location.search ?? '').isEmpty) return;
   html.window.history.replaceState(null, '', path);
 }
 
