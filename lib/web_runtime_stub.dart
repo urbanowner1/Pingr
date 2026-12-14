@@ -1,5 +1,6 @@
 import 'data/cloud_store.dart';
 
 String currentScreen() => '/';
-void showScreen(String path) {}
+String webDestination() => '/chat/';
+void showScreen(String path, {String? next, String? pack}) {}
 const CloudTransport browserTransport = cloudHttp;

@@ -16,7 +16,9 @@ import '../data/validation.dart';
 /// показывает состояние [WalletController] и вызывает его методы.
 class WalletPage extends StatefulWidget {
   final String? giftRecipient;
-  const WalletPage({super.key, this.giftRecipient});
+  final bool startOnPacks;
+  final String? selectedPack;
+  const WalletPage({super.key, this.giftRecipient, this.startOnPacks = false, this.selectedPack});
 
   @override
   State<WalletPage> createState() => _WalletPageState();
@@ -24,7 +26,7 @@ class WalletPage extends StatefulWidget {
 
 class _WalletPageState extends State<WalletPage>
     with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 6, vsync: this, initialIndex: widget.giftRecipient == null ? 0 : 4);
+  late final TabController _tabs = TabController(length: 6, vsync: this, initialIndex: widget.startOnPacks ? 1 : widget.giftRecipient == null ? 0 : 4);
   WalletController? _wallet;
   String? _error;
   bool _busy = false;
@@ -144,6 +146,7 @@ class _WalletPageState extends State<WalletPage>
                           wallet: c,
                           busy: _busy,
                           onBuy: (pack) => _buyStars(pack),
+                          selectedPack: widget.selectedPack,
                         ),
                         _ShopTab(
                           wallet: c,
@@ -283,11 +286,13 @@ class _PacksTab extends StatelessWidget {
   final WalletController? wallet;
   final bool busy;
   final Future<void> Function(StarPack pack) onBuy;
+  final String? selectedPack;
 
   const _PacksTab({
     required this.wallet,
     required this.busy,
     required this.onBuy,
+    this.selectedPack,
   });
 
   @override
@@ -295,6 +300,8 @@ class _PacksTab extends StatelessWidget {
     final packs = (wallet?.packs ?? const <StarPack>[])
         .where((pack) => pack.priceRub > 0 && pack.priceRub <= 10000)
         .toList();
+    final selected = packs.where((pack) => pack.id == selectedPack).toList();
+    final shown = selected.isEmpty ? packs : selected;
     if (packs.isEmpty) {
       return const Center(child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -303,7 +310,7 @@ class _PacksTab extends StatelessWidget {
     }
     return ListView.separated(
       padding: const EdgeInsets.all(20),
-      itemCount: packs.length + 1,
+      itemCount: shown.length + 1,
       separatorBuilder: (_, _) => const SizedBox(height: 10),
       itemBuilder: (context, i) {
         if (i == 0) {
@@ -312,7 +319,7 @@ class _PacksTab extends StatelessWidget {
             child: const _CheckoutDocuments(),
           );
         }
-        final pack = packs[i - 1];
+        final pack = shown[i - 1];
         return Card(
           child: ListTile(
             leading: const Icon(CupertinoIcons.star_fill, color: Color(0xFFD9A62E)),

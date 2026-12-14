@@ -15,6 +15,8 @@ import 'data/default_cloud.dart';
 import 'data/saved_sessions.dart';
 import 'data/persistence_probe.dart';
 import 'ui/auth.dart';
+import 'ui/wallet.dart';
+import 'ui/web_account.dart';
 import 'ui/home.dart';
 import 'ui/theme.dart';
 
@@ -125,6 +127,14 @@ class _PingrState extends State<Pingr> with WidgetsBindingObserver {
   final _messenger = GlobalKey<ScaffoldMessengerState>();
   String _lastCallError = '';
   late bool _register = currentScreen() == '/reg/';
+  late final String _destination = webDestination();
+  late final String? _pack = kIsWeb && _destination == '/buy/'
+      ? Uri.base.queryParameters['pack'] : null;
+  void _syncWeb(bool signedIn) => showScreen(
+    signedIn ? _destination : (_register ? '/reg/' : '/login/'),
+    next: signedIn || _destination == '/chat/' ? null : _destination,
+    pack: _pack,
+  );
 
   void _callFeedback() {
     final text = widget.services?.calls.error ?? '';
@@ -176,7 +186,7 @@ class _PingrState extends State<Pingr> with WidgetsBindingObserver {
         final signedIn = widget.session.active != null;
         if (kIsWeb) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) showScreen(signedIn ? '/chat/' : (_register ? '/reg/' : '/login/'));
+            if (mounted) _syncWeb(signedIn);
           });
         }
 
@@ -230,10 +240,14 @@ class _PingrState extends State<Pingr> with WidgetsBindingObserver {
                     initialRegister: _register,
                     onRegisterChanged: kIsWeb ? (value) {
                       _register = value;
-                      showScreen(value ? '/reg/' : '/login/');
+                      _syncWeb(false);
                     } : null,
                   )
-                : const HomeScreen(),
+                : !kIsWeb || _destination == '/chat/'
+                ? const HomeScreen()
+                : _destination == '/buy/'
+                ? WalletPage(startOnPacks: true, selectedPack: _pack)
+                : WebAccount(showDownloads: _destination == '/downloads/'),
           ),
         );
       },
