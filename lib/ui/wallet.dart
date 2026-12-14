@@ -58,25 +58,27 @@ class _WalletPageState extends State<WalletPage>
     super.dispose();
   }
 
-  /// Создаёт платёж и открывает ссылку ЮKassa в браузере по умолчанию.
   Future<void> _buyStars(StarPack pack) async {
-    final c = _wallet;
-    if (c == null || _busy) return;
-    setState(() => _busy = true);
-    try {
-      final intent = await c.buyStars(pack.id);
-      final url = intent.checkoutUrl;
-      if (url.isEmpty) throw StateError('Платёжная ссылка не получена');
-      final opened = await launchUrl(
-        Uri.parse(url),
-        mode: LaunchMode.externalApplication,
-      );
-      if (!opened) throw StateError('Не удалось открыть страницу оплаты');
-    } catch (e) {
-      if (mounted) report(context, e);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+    if (_busy) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Оплата пока недоступна'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('${pack.title.isEmpty ? '${pack.stars} кубков' : pack.title} · ${_formatRub(pack.priceRub)} ₽'),
+            const SizedBox(height: 8),
+            const Text('Платёжная система подключается. Деньги не списаны.'),
+            const _CheckoutDocuments(),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Понятно')),
+        ],
+      ),
+    );
   }
 
   Future<void> _run(Future<void> Function(WalletController c) action) async {
@@ -290,9 +292,14 @@ class _PacksTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final packs = wallet?.packs ?? const <StarPack>[];
+    final packs = (wallet?.packs ?? const <StarPack>[])
+        .where((pack) => pack.priceRub > 0 && pack.priceRub <= 10000)
+        .toList();
     if (packs.isEmpty) {
-      return const Center(child: Text('Пакеты кубков недоступны'));
+      return const Center(child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [Text('Пакеты кубков недоступны'), _CheckoutDocuments()],
+      ));
     }
     return ListView.separated(
       padding: const EdgeInsets.all(20),
@@ -302,10 +309,7 @@ class _PacksTab extends StatelessWidget {
         if (i == 0) {
           return Padding(
             padding: const EdgeInsets.only(bottom: 6),
-            child: Text(
-              'Оплата через ЮKassa. После оплаты кубки придут автоматически.',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
+            child: const _CheckoutDocuments(),
           );
         }
         final pack = packs[i - 1];
@@ -320,13 +324,39 @@ class _PacksTab extends StatelessWidget {
             ),
             trailing: FilledButton(
               onPressed: busy ? null : () => onBuy(pack),
-              child: Text('${_formatRub(pack.priceRub)} ₽'),
+              child: Text('Купить · ${_formatRub(pack.priceRub)} ₽'),
             ),
           ),
         );
       },
     );
   }
+}
+
+class _CheckoutDocuments extends StatelessWidget {
+  const _CheckoutDocuments();
+
+  Future<void> _open(BuildContext context, String path) async {
+    try {
+      final opened = await launchUrl(Uri.https('pingr.pw', path),
+          mode: LaunchMode.externalApplication);
+      if (!opened) throw StateError('Не удалось открыть ссылку');
+    } catch (error) {
+      if (context.mounted) report(context, error);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    children: [
+      TextButton(onPressed: () => _open(context, '/privacy.html'),
+          child: const Text('Политика конфиденциальности')),
+      TextButton(onPressed: () => _open(context, '/terms.html'),
+          child: const Text('Пользовательское соглашение')),
+      TextButton(onPressed: () => _open(context, '/support.html'),
+          child: const Text('Поддержка')),
+    ],
+  );
 }
 
 class _ShopTab extends StatelessWidget {
