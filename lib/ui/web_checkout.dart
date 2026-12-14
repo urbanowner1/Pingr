@@ -16,6 +16,8 @@ class WebCheckout extends StatefulWidget {
 
 class _WebCheckoutState extends State<WebCheckout> {
   Future<List<StarPack>>? _catalogue;
+  int? _customAmount;
+  bool _customAmountEntered = false;
 
   Future<List<StarPack>> _load() async {
     final store = Scope.of(context).store;
@@ -36,7 +38,7 @@ class _WebCheckoutState extends State<WebCheckout> {
 
   String _price(StarPack pack) => '${pack.priceRub.toStringAsFixed(pack.priceRub % 1 == 0 ? 0 : 2).replaceAll('.', ',')} ₽';
 
-  Future<void> _checkout(StarPack pack) async {
+  Future<void> _checkout(int cubes, String price) async {
     final user = Scope.of(context).active;
     if (user == null) return;
     await showDialog<void>(
@@ -78,11 +80,11 @@ class _WebCheckoutState extends State<WebCheckout> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          _SummaryRow(label: 'Будет начислено', value: '${pack.totalStars} кубков'),
+                          _SummaryRow(label: 'Будет начислено', value: '$cubes кубков'),
                           const SizedBox(height: 10),
                           _SummaryRow(label: 'Аккаунт', value: '@${user.username}'),
                           const Divider(height: 26),
-                          _SummaryRow(label: 'Итого', value: _price(pack), strong: true),
+                          _SummaryRow(label: 'Итого', value: price, strong: true),
                         ],
                       ),
                     ),
@@ -167,6 +169,53 @@ class _WebCheckoutState extends State<WebCheckout> {
                       ),
                     ),
                     const SizedBox(height: 18),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(18),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text('Своё количество', style: theme.textTheme.titleLarge),
+                            const SizedBox(height: 4),
+                            const Text('1 кубок = 1 ₽. От 1 до 10 000 кубков за покупку.'),
+                            const SizedBox(height: 12),
+                            TextField(
+                              keyboardType: TextInputType.number,
+                              decoration: InputDecoration(
+                                labelText: 'Количество кубков',
+                                hintText: 'Например, 21',
+                                errorText: _customAmountEntered && _customAmount == null
+                                    ? 'Введи целое число от 1 до 10 000'
+                                    : null,
+                              ),
+                              onChanged: (value) {
+                                final input = value.trim();
+                                final quantity = RegExp(r'^[0-9]+$').hasMatch(input)
+                                    ? int.tryParse(input) : null;
+                                setState(() {
+                                  _customAmountEntered = input.isNotEmpty;
+                                  _customAmount = quantity != null && quantity >= 1 && quantity <= 10000
+                                      ? quantity : null;
+                                });
+                              },
+                            ),
+                            const SizedBox(height: 12),
+                            FilledButton(
+                              onPressed: user == null || _customAmount == null
+                                  ? null
+                                  : () {
+                                      final amount = _customAmount!;
+                                      _checkout(amount, '$amount ₽');
+                                    },
+                              child: Text(_customAmount == null
+                                  ? 'Оплатить через СБП'
+                                  : 'Оплатить через СБП · $_customAmount ₽'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
                     if (snapshot.connectionState != ConnectionState.done)
                       const Center(child: CircularProgressIndicator())
                     else if (snapshot.hasError)
@@ -188,7 +237,7 @@ class _WebCheckoutState extends State<WebCheckout> {
                                 pack: pack,
                                 price: _price(pack),
                                 selected: pack.id == widget.selectedPack,
-                                onPay: user == null ? null : () => _checkout(pack),
+                                onPay: user == null ? null : () => _checkout(pack.totalStars, _price(pack)),
                               ),
                             ),
                         ],
