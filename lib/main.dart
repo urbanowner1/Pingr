@@ -15,7 +15,7 @@ import 'data/default_cloud.dart';
 import 'data/saved_sessions.dart';
 import 'data/persistence_probe.dart';
 import 'ui/auth.dart';
-import 'ui/wallet.dart';
+import 'ui/web_checkout.dart';
 import 'ui/web_account.dart';
 import 'ui/home.dart';
 import 'ui/theme.dart';
@@ -246,7 +246,7 @@ class _PingrState extends State<Pingr> with WidgetsBindingObserver {
                 : !kIsWeb || _destination == '/chat/'
                 ? const HomeScreen()
                 : _destination == '/buy/'
-                ? WalletPage(startOnPacks: true, selectedPack: _pack)
+                ? WebCheckout(selectedPack: _pack)
                 : WebAccount(showDownloads: _destination == '/downloads/'),
           ),
         );
