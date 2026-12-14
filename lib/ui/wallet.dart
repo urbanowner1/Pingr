@@ -649,7 +649,7 @@ class _GiftDialogState extends State<_GiftDialog> {
           mainAxisSize: MainAxisSize.min,
           children: [
             DropdownButtonFormField<String>(
-              initialValue: _kind,
+              value: _kind,
               decoration: const InputDecoration(labelText: 'Что подарить'),
               items: const [
                 DropdownMenuItem(value: 'coins', child: Text('Кубки')),
