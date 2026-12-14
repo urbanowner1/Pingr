@@ -188,6 +188,44 @@ class _HomeState extends State<HomeScreen> {
     if (mounted) await refresh();
   }
 
+  bool _openingSaved = false;
+
+  Future<void> _openSaved() async {
+    if (_openingSaved) return;
+    final saved = chats.where((chat) => chat.isSelf).firstOrNull;
+    if (saved != null) {
+      await open(saved);
+      return;
+    }
+    final session = Scope.of(context), store = session.store;
+    final user = session.active;
+    if (user == null) return;
+    setState(() => _openingSaved = true);
+    try {
+      final id = await store.direct(user.id, user.id);
+      if (!mounted || session.active?.id != user.id || !identical(session.store, store)) return;
+      final chat = Chat.from({
+        'id': id, 'title': 'Избранное', 'is_self': 1,
+        'peer_id': user.id, 'unread': 0,
+      });
+      setState(() {
+        users[user.id] = user;
+        if (!chats.any((existing) => existing.id == id)) chats = [chat, ...chats];
+      });
+      await open(chat);
+    } catch (error) {
+      if (mounted) report(context, error);
+    } finally {
+      if (mounted) setState(() => _openingSaved = false);
+    }
+  }
+
+  Widget _savedButton() => FilledButton.tonalIcon(
+    onPressed: _openingSaved ? null : _openSaved,
+    icon: const Icon(CupertinoIcons.bookmark, size: 17),
+    label: const Text('Открыть Избранное'),
+  );
+
   void startSearch() {
     setState(() => searching = true);
   }
@@ -580,6 +618,7 @@ class _HomeState extends State<HomeScreen> {
                     detail: filter == 'unread'
                         ? 'Новые сообщения появятся здесь.'
                         : 'Попробуйте другое название или слово из переписки.',
+                    child: filter == 'all' || filter == 'saved' ? _savedButton() : null,
                   )
                 : ValueListenableBuilder<int>(
                     valueListenable: session.presence,
@@ -697,7 +736,6 @@ class _HomeState extends State<HomeScreen> {
             builder: (context, box) {
               final wide = box.maxWidth >= 860;
               if (!wide) return chatList(session);
-              final saved = chats.where((chat) => chat.isSelf).firstOrNull;
               return Padding(
                 padding: EdgeInsets.zero,
                 child: ClipRRect(
@@ -732,18 +770,7 @@ class _HomeState extends State<HomeScreen> {
                                   title: 'Выберите диалог',
                                   detail:
                                       'Откройте «Избранное», чтобы сохранить заметку или файл.',
-                                  child: saved == null
-                                      ? null
-                                      : FilledButton.tonalIcon(
-                                          onPressed: () => open(saved),
-                                          icon: const Icon(
-                                            CupertinoIcons.bookmark,
-                                            size: 17,
-                                          ),
-                                          label: const Text(
-                                            'Открыть Избранное',
-                                          ),
-                                        ),
+                                  child: _savedButton(),
                                 )
                               : DialogScreen(
                                   key: ValueKey(selected!.id),
