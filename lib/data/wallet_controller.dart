@@ -25,8 +25,13 @@ class WalletController extends ChangeNotifier {
   bool loading = false;
   bool _disposed = false;
   String? error;
+  String? shopError;
+  int _refreshVersion = 0;
 
   void _reset() {
+    _refreshVersion++;
+    loading = false;
+    shopError = null;
     wallet = Wallet.empty;
     history = const [];
     packs = const [];
@@ -50,31 +55,46 @@ class WalletController extends ChangeNotifier {
       _reset();
       return;
     }
+    final version = ++_refreshVersion;
     loading = true;
+    shopError = null;
     error = null;
     if (!_disposed) notifyListeners();
-    try {
-      final results = await Future.wait<dynamic>([
-        cloud.featureRpc('wallet'),
-        cloud.featureRpc('wallet_history', {'p_limit': 50}),
-        cloud.featureRpc('star_packs'),
-        cloud.featureRpc('shop'),
-        cloud.featureRpc('inventory'),
-      ]);
-      if (_disposed) return;
-      wallet = Wallet.from(_map(results[0]));
-      history = _list(results[1]).map((e) => WalletEntry.from(_map(e))).toList();
-      packs = _list(results[2]).map((e) => StarPack.from(_map(e))).toList();
-      shop = _list(results[3]).map((e) => ShopItem.from(_map(e))).toList();
-      inventory =
-          _list(results[4]).map((e) => InventoryItem.from(_map(e))).toList();
-    } catch (e) {
-      if (!_disposed) error = '$e';
-    } finally {
-      if (!_disposed) {
-        loading = false;
-        notifyListeners();
+
+    Future<void> load(String rpc, void Function(dynamic) apply,
+        {Map<String, dynamic>? args}) async {
+      try {
+        final rows = args == null
+            ? await cloud.featureRpc(rpc)
+            : await cloud.featureRpc(rpc, args);
+        if (_disposed || version != _refreshVersion) return;
+        apply(rows);
+      } catch (e) {
+        if (_disposed || version != _refreshVersion) return;
+        if (rpc == 'shop') {
+          shopError = 'Не удалось загрузить товары';
+        } else {
+          error ??= '$e';
+        }
       }
+      if (!_disposed && version == _refreshVersion) notifyListeners();
+    }
+
+    await Future.wait([
+      load('wallet', (rows) => wallet = Wallet.from(_map(rows))),
+      load('wallet_history',
+          (rows) => history = _list(rows).map((e) => WalletEntry.from(_map(e))).toList(),
+          args: {'p_limit': 50}),
+      load('star_packs',
+          (rows) => packs = _list(rows).map((e) => StarPack.from(_map(e))).toList()),
+      load('shop',
+          (rows) => shop = _list(rows).map((e) => ShopItem.from(_map(e))).toList()),
+      load('inventory',
+          (rows) => inventory = _list(rows).map((e) => InventoryItem.from(_map(e))).toList()),
+    ]);
+    if (!_disposed && version == _refreshVersion) {
+      loading = false;
+      notifyListeners();
     }
   }
 
