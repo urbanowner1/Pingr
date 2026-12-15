@@ -29,7 +29,15 @@ class WalletPage extends StatefulWidget {
 
 class _WalletPageState extends State<WalletPage>
     with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 6, vsync: this, initialIndex: widget.startOnPacks ? 1 : widget.giftRecipient == null ? 0 : 4);
+  late final TabController _tabs = TabController(
+    length: 6,
+    vsync: this,
+    initialIndex: widget.startOnPacks
+        ? 1
+        : widget.giftRecipient != null
+            ? 4
+            : widget.webAccount ? 2 : 0,
+  );
   WalletController? _wallet;
   String? _error;
   bool _busy = false;
@@ -413,7 +421,21 @@ class _ShopTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final items = wallet?.shop ?? const <ShopItem>[];
     if (items.isEmpty) {
-      return const Center(child: Text('Витрина пуста'));
+      if (wallet?.shopError != null) {
+        return Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(wallet!.shopError!),
+              TextButton(onPressed: wallet!.refresh, child: const Text('Повторить')),
+            ],
+          ),
+        );
+      }
+      if (wallet?.loading == true) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      return const Center(child: Text('Сейчас в магазине нет товаров'));
     }
     final owned = {for (final i in (wallet?.inventory ?? const <InventoryItem>[])) i.itemId};
     return ListView.separated(
@@ -423,6 +445,10 @@ class _ShopTab extends StatelessWidget {
       itemBuilder: (context, i) {
         final item = items[i];
         final inStock = owned.contains(item.id);
+        final currency = item.currency == 'coins'
+            ? 'кубков за активность'
+            : 'покупных кубков';
+        final price = '${item.price} $currency';
         return Card(
           child: ListTile(
             leading: Image.asset(
@@ -440,6 +466,7 @@ class _ShopTab extends StatelessWidget {
                     : item.kind == 'sticker'
                         ? 'Стикерпак'
                         : 'Оформление профиля',
+                price,
                 if (item.premiumOnly) 'Только для премиума',
                 if (item.soldOut) 'Распродано',
               ].join(' · '),
@@ -451,7 +478,7 @@ class _ShopTab extends StatelessWidget {
                   )
                 : FilledButton(
                     onPressed: busy || item.soldOut ? null : () => onBuy(item),
-                    child: Text('${item.price} ${item.currency == 'coins' ? 'кубков' : '🏆'}'),
+                    child: const Text('Купить'),
                   ),
           ),
         );
