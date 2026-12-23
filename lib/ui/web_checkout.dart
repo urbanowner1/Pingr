@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'support_contacts.dart';
 
 import '../data/cloud_store.dart';
 import '../data/session.dart';
@@ -402,9 +403,9 @@ class _Policies extends StatelessWidget {
       for (final (label, path) in const [
         ('Политика конфиденциальности', '/privacy.html'),
         ('Пользовательское соглашение', '/terms.html'),
-        ('Поддержка', '/support.html'),
       ])
         TextButton(onPressed: () => launchUrl(Uri.https('pingr.pw', path)), child: Text(label)),
+      const SupportContacts(),
     ],
   );
 }

@@ -11,6 +11,7 @@ import 'web_checkout.dart';
 import 'user_profile.dart';
 import '../data/models.dart';
 import '../data/validation.dart';
+import 'support_contacts.dart';
 
 /// Экран кошелька: баланс, магазин кубков, товары, инвентарь, подарки.
 ///
@@ -120,6 +121,17 @@ class _WalletPageState extends State<WalletPage>
         context,
         title: Text(widget.webAccount ? 'Личный кабинет' : 'Кошелёк'),
         actions: [
+          IconButton(
+            tooltip: 'Поддержка',
+            icon: const Icon(Icons.help_outline),
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (_) => const AlertDialog(
+                title: Text('Поддержка'),
+                content: SupportContacts(),
+              ),
+            ),
+          ),
           if (widget.webAccount)
             PopupMenuButton<String>(
               tooltip: 'Разделы Pingr',
@@ -398,8 +410,7 @@ class _CheckoutDocuments extends StatelessWidget {
           child: const Text('Политика конфиденциальности')),
       TextButton(onPressed: () => _open(context, '/terms.html'),
           child: const Text('Пользовательское соглашение')),
-      TextButton(onPressed: () => _open(context, '/support.html'),
-          child: const Text('Поддержка')),
+      const SupportContacts(),
     ],
   );
 }

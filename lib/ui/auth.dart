@@ -5,6 +5,7 @@ import '../data/validation.dart';
 import 'shared.dart';
 import 'motion.dart';
 import '../app_info.dart';
+import 'support_contacts.dart';
 
 class AuthScreen extends StatefulWidget {
   final bool additional;
@@ -405,6 +406,7 @@ class _AuthState extends State<AuthScreen> {
             ),
           ),
           const SizedBox(height: 16),
+          const SupportContacts(),
           Text(
             'Pingr $pingrVersion',
             textAlign: TextAlign.center,

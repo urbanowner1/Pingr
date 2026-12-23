@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../app_info.dart';
 import 'shared.dart';
+import 'support_contacts.dart';
 
 class BrandFooter extends StatelessWidget {
   const BrandFooter({super.key});
@@ -18,6 +19,7 @@ class BrandFooter extends StatelessWidget {
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 10, color: muted),
           ),
+          const SupportContacts(),
           TextButton(
             key: const ValueKey('source-link'),
             style: TextButton.styleFrom(

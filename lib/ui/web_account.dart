@@ -5,6 +5,7 @@ import '../web_runtime_stub.dart' if (dart.library.html) '../web_runtime.dart';
 import '../data/cloud_store.dart';
 import '../data/session.dart';
 import 'wallet.dart';
+import 'support_contacts.dart';
 
 class WebAccount extends StatefulWidget {
   final bool showDownloads;
@@ -74,6 +75,7 @@ class _WebAccountState extends State<WebAccount> {
                 OutlinedButton(onPressed: _busy ? null : () => _download('windows'), child: const Text('Скачать для Windows')),
               OutlinedButton(onPressed: () => _open('/buy/'), child: const Text('Тарифы и покупка кубков')),
               TextButton(onPressed: () => _open('/chat/'), child: const Text('Открыть чаты')),
+              const SupportContacts(),
               if (_error != null) Text(_error!),
             ],
           ),
