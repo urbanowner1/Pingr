@@ -48,3 +48,18 @@ Future<CloudReply> browserTransport(
   xhr.send(body == null ? null : Uint8List.fromList(body));
   return result;
 }
+
+Future<Uint8List> recordingBytes(String url) async {
+  try {
+    final request = await html.HttpRequest.request(url, responseType: 'arraybuffer');
+    return (request.response as ByteBuffer).asUint8List();
+  } finally {
+    html.Url.revokeObjectUrl(url);
+  }
+}
+
+void downloadAttachment(String name, Uint8List bytes) {
+  final url = html.Url.createObjectUrlFromBlob(html.Blob([bytes], 'application/octet-stream'));
+  html.AnchorElement(href: url)..download = name..click();
+  Future<void>.delayed(const Duration(seconds: 30), () => html.Url.revokeObjectUrl(url));
+}

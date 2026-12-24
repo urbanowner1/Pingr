@@ -1,4 +1,6 @@
 import '../data/media_filename.dart';
+import '../data/media_files.dart';
+import '../web_runtime_stub.dart' if (dart.library.html) '../web_runtime.dart';
 import 'dart:io';
 import '../data/cloud_store.dart';
 import '../data/chat_store.dart';
@@ -132,7 +134,7 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
         await servicesOf(s)?.notifications.cancelChat(actor, widget.chat.id);
       });
       final voice = s.option('voiceDraft-${widget.chat.id}', '');
-      if (voice.isNotEmpty && File(voice).existsSync()) {
+      if (voice.isNotEmpty && mediaFile(voice).existsSync()) {
         recordedPath = voice;
         attachment = voice;
       }
@@ -154,7 +156,7 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
         });
     } else if (attachment == null && !recording && !sending) {
       final draft = s.option('voiceDraft-${widget.chat.id}', '');
-      if (draft.isNotEmpty && File(draft).existsSync()) {
+      if (draft.isNotEmpty && mediaFile(draft).existsSync()) {
         recordedPath = draft;
         attachment = draft;
       }
@@ -180,8 +182,7 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
     final currentRecorder = recorder;
     if (recording && currentRecorder != null) {
       unawaited(
-        currentRecorder
-            .stop()
+        _stopVoice(currentRecorder)
             .then((file) async {
               if (file != null)
                 await s.saveVoiceDraft(actor, widget.chat.id, file, draftStore);
@@ -313,6 +314,9 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
       if (editing == null && attachment != null && attachment == recordedPath) {
         await s.saveVoiceDraft(actor, widget.chat.id, '', draftStore);
       }
+      if (kIsWeb && editing == null && attachment != null) {
+        _clearBrowserFile(attachment!);
+      }
       final restore = editing != null ? beforeEdit : '';
       s.edit(actor, widget.chat.id, restore);
       if ((!kIsWeb && Platform.isAndroid) && s.appearance.haptics)
@@ -415,7 +419,7 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
         editing != null ||
         ModalRoute.of(context)?.isCurrent == false)
       return;
-    final file = File(path);
+    final file = mediaFile(path);
     if (!await file.exists())
       throw const FormatException('Перетащите файл, а не папку');
     if (await file.length() > 10 * 1024 * 1024)
@@ -431,6 +435,15 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
     s.edit(actor, widget.chat.id, input.text);
   }
 
+  Future<String?> _stopVoice(AudioRecorder current) async {
+    final result = await current.stop();
+    if (!kIsWeb || result == null) return result;
+    final bytes = await recordingBytes(result);
+    final target = mediaFile(recordedPath!);
+    await target.writeAsBytes(bytes);
+    return target.path;
+  }
+
   Future<void> toggleRecording({bool discard = false}) async {
     if (recordBusy || sending || editing != null) return;
     setState(() => recordBusy = true);
@@ -438,7 +451,7 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
       if (recording) {
         recordTimer?.cancel();
         await amplitude?.cancel();
-        final result = await recorder!.stop();
+        final result = await _stopVoice(recorder!);
         if (!mounted) return;
         setState(() {
           recording = false;
@@ -453,7 +466,7 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
           draftStore,
         );
         if (discard && result != null) {
-          await File(result).delete();
+          await mediaFile(result).delete();
           recordedPath = null;
         }
       } else {
@@ -462,7 +475,7 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
           throw const FormatException(
             'Разрешите доступ к микрофону в настройках системы',
           );
-        final temp = Directory(p.join(s.store.root.path, 'voice-temp'));
+        final temp = mediaDirectory(p.join(s.store.root.path, 'voice-temp'));
         await temp.create(recursive: true);
         recordedPath = p.join(
           temp.path,
@@ -536,13 +549,19 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
     }
   }
 
+  void _clearBrowserFile(String path) {
+    final file = mediaFile(path);
+    if (file.existsSync()) file.deleteSync();
+  }
+
   Future<void> removeAttachment() async {
     final file = attachment;
     setState(() => attachment = null);
+    if (kIsWeb && file != null && file != recordedPath) _clearBrowserFile(file);
     if (file != null && file == recordedPath) {
       await s.saveVoiceDraft(actor, widget.chat.id, '', draftStore);
       try {
-        await File(file).delete();
+        await mediaFile(file).delete();
       } on FileSystemException {}
       recordedPath = null;
     }
@@ -623,7 +642,7 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
           final name = attachmentName(
             m.mediaPath!,
           ).replaceAll(RegExp(r'[<>:"/\\|?*]'), '_');
-          final dir = await Directory(
+          final dir = await mediaDirectory(
             p.join(s.store.root.path, 'forward-temp'),
           ).create(recursive: true);
           file = await cached.copy(p.join(dir.path, name));
@@ -972,9 +991,20 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
 
   Future<void> pick() async {
     try {
-      final result = await FilePicker.platform.pickFiles();
-      if (mounted && result != null)
-        await acceptFile(result.files.single.path!);
+      final result = await FilePicker.platform.pickFiles(withData: kIsWeb);
+      if (!mounted || result == null) return;
+      final selected = result.files.single;
+      if (kIsWeb) {
+        final bytes = selected.bytes;
+        if (bytes == null) throw const FormatException('Не удалось прочитать файл');
+        if (bytes.length > 10 * 1024 * 1024) {
+          throw const FormatException('Вложение должно быть не больше 10 МБ');
+        }
+        final file = await stageMedia(selected.name, bytes);
+        if (mounted) await acceptFile(file.path);
+      } else if (selected.path != null) {
+        await acceptFile(selected.path!);
+      }
     } catch (e) {
       if (mounted) report(context, e);
     }
@@ -1047,7 +1077,11 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
       if (yes != true) return;
       final file = await s.store.attachment(relative);
       if (!mounted) return;
-      if ((!kIsWeb && Platform.isWindows)) {
+      if (kIsWeb) {
+        downloadAttachment(attachmentName(relative), await file.readAsBytes());
+        return;
+      }
+      if (Platform.isWindows) {
         if (!await launchUrl(
           Uri.file(file.path, windows: true),
           mode: LaunchMode.externalApplication,

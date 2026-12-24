@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'dart:io';
+import '../data/media_files.dart';
 import 'dart:math' as math;
 import '../data/session.dart';
 
@@ -24,9 +24,9 @@ class ChatBackdrop extends StatelessWidget {
           Colors.black.withValues(alpha: dim),
           scheme.surface,
         ),
-        image: imagePath.isNotEmpty && File(imagePath).existsSync()
+        image: imagePath.isNotEmpty && mediaFile(imagePath).existsSync()
             ? DecorationImage(
-                image: FileImage(File(imagePath)),
+                image: mediaImage(mediaFile(imagePath)),
                 fit: BoxFit.cover,
                 colorFilter: ColorFilter.mode(
                   Colors.black.withValues(alpha: dim),

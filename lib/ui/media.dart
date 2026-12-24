@@ -1,3 +1,5 @@
+import '../data/media_files.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import '../data/media_filename.dart';
 import 'dart:async';
 import 'dart:io';
@@ -169,7 +171,7 @@ class _VoicePlayerState extends State<VoicePlayer> {
   Future<File> load() => loading ??=
       (widget.localPath == null
               ? widget.store.attachment(widget.path)
-              : Future.value(File(widget.localPath!)))
+              : Future.value(mediaFile(widget.localPath!)))
           .then((f) async {
             final next = VoiceWave.parse(await f.readAsBytes());
             if (mounted) setState(() => wave = next);
@@ -214,7 +216,9 @@ class _VoicePlayerState extends State<VoicePlayer> {
         if (player!.state == PlayerState.paused) {
           await player!.resume();
         } else {
-          await player!.play(DeviceFileSource(file.path));
+          await player!.play(kIsWeb
+              ? BytesSource(await file.readAsBytes(), mimeType: 'audio/wav')
+              : DeviceFileSource(file.path));
         }
         await player!.setPlaybackRate(speed);
       }
@@ -382,8 +386,7 @@ class _PhotoViewerState extends State<PhotoViewer> {
                     minScale: 1,
                     maxScale: 6,
                     child: Center(
-                      child: Image.file(
-                        snap.data!,
+                      child: Image(image: mediaImage(snap.data!),
                         fit: BoxFit.contain,
                         errorBuilder: (_, __, ___) => const Text(
                           'Не удалось прочитать изображение',
@@ -515,10 +518,9 @@ class _MediaGalleryState extends State<MediaGallery> {
                                   widget.store.attachment(photos[i].mediaPath!),
                             ),
                             builder: (_, s) => s.hasData
-                                ? Image.file(
-                                    s.data!,
+                                ? Image(image: ResizeImage(mediaImage(s.data!), width: 360),
                                     fit: BoxFit.cover,
-                                    cacheWidth: 360,
+
                                     errorBuilder: (_, __, ___) =>
                                         const Icon(CupertinoIcons.photo),
                                   )
@@ -616,11 +618,10 @@ class _PhotoAttachmentState extends State<PhotoAttachment> {
               onTap: widget.open,
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(12),
-                child: Image.file(
-                  snapshot.data!,
+                child: Image(image: ResizeImage(mediaImage(snapshot.data!), width: 480),
                   width: 240,
                   height: 160,
-                  cacheWidth: 480,
+
                   fit: BoxFit.cover,
                   errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                 ),

@@ -274,7 +274,7 @@ class PollController extends ChangeNotifier {
       'p_chat': chat,
       'p_nonce': _nonce(),
       'p_question': question.trim(),
-      'p_options': jsonEncode(options.map((e) => e.trim()).toList()),
+      'p_options': options.map((e) => e.trim()).where((e) => e.isNotEmpty).toList(),
       'p_multiple': multiple,
       'p_anonymous': anonymous,
     });

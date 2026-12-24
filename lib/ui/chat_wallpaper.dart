@@ -1,4 +1,5 @@
-import 'dart:io';
+import '../data/media_files.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -32,9 +33,9 @@ class _ChatWallpaperState extends State<ChatWallpaperScreen> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  if (path.isNotEmpty)
-                    Image.file(
-                      File(path),
+                  if (path.isNotEmpty && mediaFile(path).existsSync())
+                    Image(
+                      image: mediaImage(mediaFile(path)),
                       fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) =>
                           const ColoredBox(color: Color(0xff112747)),
@@ -62,15 +63,18 @@ class _ChatWallpaperState extends State<ChatWallpaperScreen> {
                     try {
                       final result = await FilePicker.platform.pickFiles(
                         type: FileType.image,
+                        withData: kIsWeb,
                       );
-                      final source = result?.files.single.path;
+                      if (result == null) return;
+                      final picked = result.files.single;
+                      final source = kIsWeb ? picked.name : picked.path;
                       if (source == null) return;
-                      if (await File(source).length() > 20 * 1024 * 1024)
+                      if (picked.size > 20 * 1024 * 1024)
                         throw const FormatException(
                           'Изображение должно быть не больше 20 МБ',
                         );
                       setState(() => busy = true);
-                      final target = File(
+                      final target = mediaFile(
                         p.join(
                           s.store.root.path,
                           'wallpapers',
@@ -79,7 +83,13 @@ class _ChatWallpaperState extends State<ChatWallpaperScreen> {
                         ),
                       );
                       await target.parent.create(recursive: true);
-                      await File(source).copy(target.path);
+                      if (kIsWeb) {
+                        final bytes = picked.bytes;
+                        if (bytes == null) throw const FormatException('Не удалось прочитать фото');
+                        await target.writeAsBytes(bytes);
+                      } else {
+                        await mediaFile(source).copy(target.path);
+                      }
                       await s.setOption(
                         'wallpaper-${widget.chat}',
                         target.path,

@@ -1,4 +1,5 @@
 import 'media_filename.dart';
+import 'media_files.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -531,7 +532,7 @@ class CloudStore extends ChatStore {
     if (text.trim().isEmpty && source == null) return;
     if (text.length > 20000)
       throw const FormatException('Максимум 20 000 символов в сообщении');
-    final file = source == null ? null : File(source);
+    final file = source == null ? null : mediaFile(source);
     final length = await file?.length();
     if (length != null && length > 10 * 1024 * 1024)
       throw const FormatException('Вложение должно быть не больше 10 МБ');
@@ -592,7 +593,7 @@ class CloudStore extends ChatStore {
     final parts = relative.split('/');
     if (parts.last == '.' || parts.last == '..')
       throw const FormatException('Некорректный путь вложения');
-    return File(
+    return mediaFile(
       p.joinAll([root.path, '$_actor', ...parts.take(3), 'f-${parts.last}']),
     );
   }
@@ -629,8 +630,8 @@ class CloudStore extends ChatStore {
       throw const FormatException('Вложение превышает 10 МБ');
     final target = _cacheFile(relative);
     await target.parent.create(recursive: true);
-    final partial = File(
-      '${target.path}.${Random.secure().nextInt(1 << 32)}.part',
+    final partial = mediaFile(
+      '${target.path}.${Random.secure().nextInt(0x7fffffff)}.part',
     );
     try {
       await partial.writeAsBytes(r.bytes, flush: true);
