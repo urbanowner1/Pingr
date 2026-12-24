@@ -323,7 +323,10 @@ class PollController extends ChangeNotifier {
     _replaceInChat(_polls[pollId]!);
     notifyListeners();
     try {
-      await cloud.rpc('poll_retract', {'p_poll': pollId});
+      await cloud.rpc('poll_retract', {
+        'p_poll': pollId,
+        if (current.multiple) 'p_option': option,
+      });
     } catch (_) {
       _polls[pollId] = current;
       _replaceInChat(current);

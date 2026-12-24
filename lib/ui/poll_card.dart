@@ -42,10 +42,10 @@ class PollCard extends StatelessWidget {
     if (poll.closed) return;
     try {
       await controller.vote(poll.id, option);
-    } catch (e) {
+    } catch (_) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${context.s.t('poll_failed')}: $e')),
+          SnackBar(content: Text(context.s.t('poll_error'))),
         );
       }
     }
@@ -83,7 +83,7 @@ class PollCard extends StatelessWidget {
                     ? CupertinoIcons.lock
                     : poll.anonymous
                     ? CupertinoIcons.eye_slash
-                    : CupertinoIcons.chart_bar,
+                    : Icons.poll_outlined,
                 size: 13,
                 color: foreground.withValues(alpha: .7),
               ),
@@ -94,7 +94,9 @@ class PollCard extends StatelessWidget {
                       ? s.t('poll_closed')
                       : poll.anonymous
                       ? s.t('poll_anonymous')
-                      : s.t('poll_multiple_hint'),
+                      : poll.multiple
+                      ? s.t('poll_multiple')
+                      : s.t('poll_single'),
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: foreground.withValues(alpha: .7),
