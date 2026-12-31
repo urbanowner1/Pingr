@@ -16,6 +16,7 @@ class AdminApp extends StatefulWidget {
 }
 class _AdminAppState extends State<AdminApp> {
   final _email=TextEditingController(), _password=TextEditingController(), _code=TextEditingController();
+  final _navigatorKey=GlobalKey<NavigatorState>();
   _Gate _gate=_Gate.login;
   bool _busy=false, _closing=false;
   String? _error, _factorId;
@@ -58,6 +59,9 @@ class _AdminAppState extends State<AdminApp> {
   void _clear(_Gate gate,String? message) {
     _epoch++;
     _idle?.cancel();
+    // Remove any action/confirmation dialogs so no private user details stay
+    // visible after access is revoked or the session times out.
+    _navigatorKey.currentState?.popUntil((route)=>route.isFirst);
     _email.clear();
     _password.clear();
     _code.clear();
@@ -158,13 +162,13 @@ class _AdminAppState extends State<AdminApp> {
       const SizedBox(height:24),
       Text('Управляйте\nPingr уверенно.',style:t.textTheme.headlineLarge?.copyWith(fontSize:42)),
       const SizedBox(height:14),
-      Text('Сводка проекта, пользователи, платежи и журнал движений. Всё в одной панели наблюдения.',
+      Text('Сводка проекта, пользователи, платежи и журнал движений. Всё в одной панели управления.',
           style:t.textTheme.bodyLarge?.copyWith(color:t.colorScheme.onSurfaceVariant,height:1.6)),
       const SizedBox(height:30),
       for(final item in const [
         (Icons.verified_user_outlined,'Доступ только по разрешению'),
         (Icons.security_outlined,'Обязательная двухфакторная защита'),
-        (Icons.visibility_outlined,'Данные доступны только на чтение'),
+        (Icons.fact_check_outlined,'Изменения только после подтверждения'),
       ]) Padding(padding:const EdgeInsets.only(bottom:13),child:Row(children:[
         Icon(item.$1,color:t.colorScheme.secondary,size:21),const SizedBox(width:12),
         Expanded(child:Text(item.$2,style:t.textTheme.bodyMedium)),
@@ -179,7 +183,7 @@ class _AdminAppState extends State<AdminApp> {
             child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
               const PingrBrand(size:48),
               const SizedBox(height:14),
-              Text('ПАНЕЛЬ НАБЛЮДЕНИЯ',style:theme.textTheme.labelSmall?.copyWith(
+              Text('ПАНЕЛЬ УПРАВЛЕНИЯ',style:theme.textTheme.labelSmall?.copyWith(
                 color:theme.colorScheme.secondary,letterSpacing:1.2)),
               const SizedBox(height:18),
               if(_gate==_Gate.login)...[
@@ -260,6 +264,7 @@ class _AdminAppState extends State<AdminApp> {
 
   @override
   Widget build(BuildContext context)=>MaterialApp(
+    navigatorKey:_navigatorKey,
     debugShowCheckedModeBanner:false,title:'Pingr Admin',
     locale:const Locale('ru'),supportedLocales:const [Locale('ru'),Locale('en')],
     localizationsDelegates:GlobalMaterialLocalizations.delegates,

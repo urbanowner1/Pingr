@@ -11,6 +11,11 @@ class FakeApi implements AdminApi {
   int gateCalls=0, loginCalls=0, signouts=0, userRequests=0;
   String? search;
   int? offset,userFilter;
+  int walletStars=1;
+  AdminBadge badge=AdminBadge.none;
+  bool denyMutation=false,uncertainAfterCommit=false;
+  final attempts=<AdminActionRequest>[];
+  final receipts=<String,AdminActionResult>{};
   @override
   Stream<void> get revoked=>const Stream.empty();
   @override
@@ -40,7 +45,7 @@ class FakeApi implements AdminApi {
   Future<ResultPage<AdminUser>> users(String q,int o) async{
     if(!verified || !allowData) throw const AccessDenied();
     userRequests++;search=q;offset=o;
-    return o==0 ? const ResultPage([AdminUser(1,'alice',1,17,false)],25)
+    return o==0 ? ResultPage([AdminUser(1,'alice',walletStars,17,false,badge:badge)],25)
         : const ResultPage([AdminUser(2,'alex',null,null,false)],null);
   }
   @override
@@ -54,6 +59,35 @@ class FakeApi implements AdminApi {
     if(!verified || !allowData) throw const AccessDenied();
     userFilter=userId;
     return const ResultPage([LedgerRecord(1,1,'alice','stars',1,'payment','pay:6',null)],null);
+  }
+  @override
+  Future<ResultPage<AdminAudit>> audit(int offset,{int? userId}) async{
+    if(!verified || !allowData) throw const AccessDenied();
+    return ResultPage([
+      for(final r in receipts.values)
+        AdminAudit(r.id,r.userId,'alice','synthetic-admin',r.action,
+          attempts.firstWhere((a)=>a.id==r.id).amount,
+          attempts.firstWhere((a)=>a.id==r.id).badge,
+          attempts.firstWhere((a)=>a.id==r.id).reason,r.stars,r.premiumUntil,r.badge,r.createdAt),
+    ],null);
+  }
+  @override
+  Future<AdminActionResult> applyAction(AdminActionRequest req) async{
+    if(!verified || !allowData || denyMutation) throw const AccessDenied();
+    attempts.add(req);
+    final old=receipts[req.id];
+    if(old!=null)return AdminActionResult(old.id,old.userId,old.action,true,
+        old.stars,old.premiumUntil,old.badge,old.createdAt);
+    if(req.action==AdminAction.grantCubes)walletStars+=req.amount!;
+    if(req.action==AdminAction.setBadge)badge=req.badge!;
+    final result=AdminActionResult(req.id,req.userId,req.action,false,walletStars,
+        req.action==AdminAction.extendPremium?'2027-01-05T00:00:00Z':null,badge,'2026-12-31T12:00:00Z');
+    receipts[req.id]=result;
+    if(uncertainAfterCommit){
+      uncertainAfterCommit=false;
+      throw const AdminActionUncertain();
+    }
+    return result;
   }
   @override
   Future<void> signOut() async{signouts++;verified=false;}
@@ -131,6 +165,119 @@ void main(){
     expect(find.byKey(const Key('admin-email')),findsOneWidget);
     expect(find.text('Сводка с сервера Pingr'),findsNothing);
     expect(api.signouts,1);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Admin action validates, cancels, retries the SAME UUID and refreshes only server result',(t) async{
+    t.view.physicalSize=const Size(1200,900);
+    t.view.devicePixelRatio=1;
+    addTearDown(()=>t.view.resetPhysicalSize());
+    addTearDown(()=>t.view.resetDevicePixelRatio());
+    final api=FakeApi();
+    await login(t,api);
+    await verify(t,'123456');
+    await t.tap(find.descendant(of:find.byType(NavigationRail),matching:find.text('Пользователи')));
+    await t.pumpAndSettle();
+    final manage=find.byKey(const ValueKey('manage-user-1'));
+    await t.ensureVisible(manage);
+    await t.tap(manage);await t.pumpAndSettle();
+    await tapText(t,'Проверить и подтвердить');
+    expect(api.attempts,isEmpty);
+    expect(find.textContaining('Причина: от 1'),findsOneWidget);
+    await t.enterText(find.byKey(const Key('admin-action-amount')),'0');
+    await t.enterText(find.byKey(const Key('admin-action-reason')),'Внутренний тест');
+    await tapText(t,'Проверить и подтвердить');
+    expect(find.textContaining('Введите целое число от 1 до 10000'),findsOneWidget);
+    expect(api.attempts,isEmpty);
+    await t.enterText(find.byKey(const Key('admin-action-amount')),'15');
+    await tapText(t,'Проверить и подтвердить');
+    expect(find.text('Получатель: @alice · ID 1'),findsOneWidget);
+    await tapText(t,'Отмена');
+    expect(api.attempts,isEmpty);
+    await tapText(t,'Проверить и подтвердить');
+    api.uncertainAfterCommit=true;
+    await tapText(t,'Применить');
+    expect(api.attempts.length,1);
+    expect(api.walletStars,16);
+    final first=api.attempts.single;
+    expect(find.textContaining('Результат не подтверждён'),findsOneWidget);
+    await tapText(t,'Закрыть');
+    expect(find.textContaining('Есть неподтверждённое действие'),findsOneWidget);
+    await t.ensureVisible(manage);
+    await t.tap(manage);await t.pumpAndSettle();
+    await tapText(t,'Повторить тот же запрос');
+    expect(api.attempts.length,2);
+    expect(api.attempts.last.id,first.id);
+    expect(api.attempts.last.params,first.params);
+    expect(api.walletStars,16);
+    expect(find.text('Уже выполнено. Повторно не начислено.'),findsOneWidget);
+    await tapText(t,'Закрыть');
+    expect(find.text('Покупные кубки: 16'),findsOneWidget);
+    expect(api.userRequests,greaterThan(1));
+    await t.tap(find.descendant(of:find.byType(NavigationRail),matching:find.text('Аудит')));
+    await t.pumpAndSettle();
+    expect(find.text('Причина: Внутренний тест'),findsOneWidget);
+    expect(find.text('Операция: ${first.id}'),findsOneWidget);
+    await t.tap(find.descendant(of:find.byType(NavigationRail),matching:find.text('Пользователи')));
+    await t.pumpAndSettle();
+    await t.tap(manage);await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('admin-action-kind')));await t.pumpAndSettle();
+    await t.tap(find.text('Продлить Premium').last);await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('admin-action-amount')),'7');
+    await t.enterText(find.byKey(const Key('admin-action-reason')),'Тест Premium');
+    await tapText(t,'Проверить и подтвердить');
+    expect(find.text('+7 дней Premium'),findsOneWidget);
+    await tapText(t,'Применить');
+    expect(api.attempts.last.action,AdminAction.extendPremium);
+    expect(api.attempts.last.amount,7);
+    expect(api.walletStars,16);
+    await tapText(t,'Закрыть');
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Verified/SCAM is explicit and server permission denial closes the user dialog',(t) async {
+    t.view.physicalSize=const Size(1200,900);
+    t.view.devicePixelRatio=1;
+    addTearDown(()=>t.view.resetPhysicalSize());
+    addTearDown(()=>t.view.resetDevicePixelRatio());
+    final api=FakeApi()..badge=AdminBadge.verified;
+    await login(t,api);await verify(t,'123456');
+    await t.tap(find.descendant(of:find.byType(NavigationRail),matching:find.text('Пользователи')));
+    await t.pumpAndSettle();
+    final manage=find.byKey(const ValueKey('manage-user-1'));
+    await t.tap(manage);await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('admin-action-kind')));await t.pumpAndSettle();
+    await t.tap(find.text('Изменить метку').last);await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('admin-action-badge')));await t.pumpAndSettle();
+    await t.tap(find.text('SCAM').last);await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('admin-action-reason')),'Проверка тестового аккаунта');
+    await tapText(t,'Проверить и подтвердить');
+    expect(find.textContaining('SCAM заменит любую синюю галочку'),findsOneWidget);
+    await tapText(t,'Применить');
+    expect(api.badge,AdminBadge.scam);
+    expect(api.walletStars,1);
+    await tapText(t,'Закрыть');
+    await t.tap(manage);await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('admin-action-kind')));await t.pumpAndSettle();
+    await t.tap(find.text('Изменить метку').last);await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('admin-action-badge')));await t.pumpAndSettle();
+    await t.tap(find.text('Без метки').last);await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('admin-action-reason')),'Снять учебную метку');
+    await tapText(t,'Проверить и подтвердить');
+    await tapText(t,'Применить');
+    expect(api.badge,AdminBadge.none);
+    await tapText(t,'Закрыть');
+    await t.tap(manage);await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('admin-action-amount')),'1');
+    await t.enterText(find.byKey(const Key('admin-action-reason')),'Проверка запрета');
+    await tapText(t,'Проверить и подтвердить');
+    api.denyMutation=true;
+    await tapText(t,'Применить');
+    expect(find.text('Доступ запрещён'),findsOneWidget);
+    expect(find.text('Управление пользователем'),findsNothing);
+    expect(find.text('@alice'),findsNothing);
+    expect(api.signouts,1);
+    expect(api.walletStars,1);
     await t.pumpWidget(const SizedBox());
   });
 }

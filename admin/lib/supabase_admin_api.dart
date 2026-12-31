@@ -161,6 +161,31 @@ class SupabaseAdminApi implements AdminApi {
     })),LedgerRecord.fromJson,offset);
 
   @override
+  Future<ResultPage<AdminAudit>> audit(int offset,{int? userId}) async =>
+    ResultPage.fromJson(object(await _rpc('pingr_admin_audit',{
+      ..._pageArgs(offset),'p_user_id':userId,
+    })),AdminAudit.fromJson,offset);
+
+  @override
+  Future<AdminActionResult> applyAction(AdminActionRequest request) async {
+    if(client.auth.currentSession==null) throw const SessionExpired();
+    try {
+      final result=await client.rpc('pingr_admin_apply_action',params:request.params);
+      return AdminActionResult.fromJson(object(result),request);
+    } on PostgrestException catch(e) {
+      if(e.code=='42501') throw const AccessDenied();
+      if(e.code=='PGRST301' || e.code=='PGRST302' || e.code=='401') throw const SessionExpired();
+      if(e.code=='22023') throw const AdminActionRejected('Сервер отклонил параметры. Проверьте сумму, метку и причину.');
+      if(e.code=='23505') throw const AdminActionRejected('Конфликт идентификатора операции. Проверьте аудит до создания нового действия.');
+      // Unknown HTTP/RPC outcomes are not assumed to be failures: the
+      // transaction might already be committed. Keep the same request ID.
+      throw const AdminActionUncertain();
+    } catch(_) {
+      throw const AdminActionUncertain();
+    }
+  }
+
+  @override
   Future<void> signOut() async {
     await client.auth.signOut(scope:SignOutScope.local);
   }

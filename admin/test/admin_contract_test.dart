@@ -26,4 +26,28 @@ void main(){
     expect(safeMessage(StateError('sensitive raw data')),isNot(contains('sensitive')));
     expect(safeMessage(const AccessDenied()),contains('Нет доступа'));
   });
+
+  test('Admin action bounds, required reason, badge and UUID contract',(){
+    AdminActionRequest action(AdminAction a,{int? amount,AdminBadge? badge,String reason='Причина'})=>
+      AdminActionRequest.create(userId:4,action:a,reason:reason,amount:amount,badge:badge);
+    final cubes=action(AdminAction.grantCubes,amount:10000);
+    final premium=action(AdminAction.extendPremium,amount:365);
+    final badge=action(AdminAction.setBadge,badge:AdminBadge.scam);
+    expect(cubes.params,{
+      'p_action_id':cubes.id,'p_user_id':4,'p_action':'grant_cubes',
+      'p_amount':10000,'p_badge':null,'p_reason':'Причина',
+    });
+    expect(premium.params['p_amount'],365);
+    expect(badge.params['p_badge'],'scam');
+    expect(action(AdminAction.setBadge,badge:AdminBadge.none).params['p_badge'],'none');
+    expect(RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$').hasMatch(cubes.id),isTrue);
+    expect(cubes.id,isNot(premium.id));
+    expect(()=>action(AdminAction.grantCubes,amount:10001),throwsA(isA<AdminActionRejected>()));
+    expect(()=>action(AdminAction.extendPremium,amount:366),throwsA(isA<AdminActionRejected>()));
+    expect(()=>action(AdminAction.grantCubes,amount:0),throwsA(isA<AdminActionRejected>()));
+    expect(()=>action(AdminAction.setBadge,badge:AdminBadge.none,reason:' '),throwsA(isA<AdminActionRejected>()));
+    expect(()=>AdminActionResult.fromJson({
+      'action_id':premium.id,'user_id':4,'action':'grant_cubes','replayed':false,'stars':10000,'badge':'none',
+    },cubes),throwsA(isA<AdminActionUncertain>()));
+  });
 }

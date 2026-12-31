@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'admin_api.dart';
 import 'admin_theme.dart';
+import 'admin_manage_dialog.dart';
 
 class AdminHome extends StatefulWidget {
   final AdminApi api;
@@ -13,8 +14,8 @@ class AdminHome extends StatefulWidget {
   State<AdminHome> createState()=>_AdminHomeState();
 }
 class _AdminHomeState extends State<AdminHome> {
-  static const labels=['Обзор','Пользователи','Платежи','Журнал'];
-  static const icons=[Icons.dashboard_outlined,Icons.people_outline,Icons.payments_outlined,Icons.receipt_long_outlined];
+  static const labels=['Обзор','Пользователи','Платежи','Журнал','Аудит'];
+  static const icons=[Icons.dashboard_outlined,Icons.people_outline,Icons.payments_outlined,Icons.receipt_long_outlined,Icons.fact_check_outlined];
   final _query=TextEditingController();
   late Overview _overview=widget.initial;
   int _section=0,_offset=0,_request=0;
@@ -25,6 +26,8 @@ class _AdminHomeState extends State<AdminHome> {
   List<AdminUser> _users=[];
   List<AdminPayment> _payments=[];
   List<LedgerRecord> _ledger=[];
+  List<AdminAudit> _audit=[];
+  final Map<int,AdminActionRequest> _pendingActions={};
 
   @override
   void dispose(){
@@ -37,7 +40,7 @@ class _AdminHomeState extends State<AdminHome> {
     setState((){
       _section=next;_offset=0;_next=null;_error=null;
       _filterId=user?.id;_filterName=user?.username;
-      _users=[];_payments=[];_ledger=[];
+      _users=[];_payments=[];_ledger=[];_audit=[];
     });
     _load();
   }
@@ -54,14 +57,15 @@ class _AdminHomeState extends State<AdminHome> {
     final generation=++_request,section=_section,offset=_offset,filter=_filterId,search=_search;
     setState((){
       _loading=true;_error=null;_next=null;
-      _users=[];_payments=[];_ledger=[];
+      _users=[];_payments=[];_ledger=[];_audit=[];
     });
     try {
       final Future<Object> task=switch(section){
         0=>widget.api.overview(),
         1=>widget.api.users(search,offset),
         2=>widget.api.payments(offset,userId:filter),
-        _=>widget.api.ledger(offset,userId:filter),
+        3=>widget.api.ledger(offset,userId:filter),
+        _=>widget.api.audit(offset,userId:filter),
       };
       final result=await task;
       if(!mounted || generation!=_request) return;
@@ -70,6 +74,7 @@ class _AdminHomeState extends State<AdminHome> {
         else if(result is ResultPage<AdminUser>) {_users=result.items;_next=result.nextOffset;}
         else if(result is ResultPage<AdminPayment>) {_payments=result.items;_next=result.nextOffset;}
         else if(result is ResultPage<LedgerRecord>) {_ledger=result.items;_next=result.nextOffset;}
+        else if(result is ResultPage<AdminAudit>) {_audit=result.items;_next=result.nextOffset;}
       });
     } on AccessDenied {
       if(mounted && generation==_request) widget.onAccessLost(true);
@@ -113,6 +118,24 @@ class _AdminHomeState extends State<AdminHome> {
     ]);
   });
 
+  Future<void> _manageUser(AdminUser u) async {
+    await showDialog<void>(
+      context:context,barrierDismissible:false,
+      builder:(_)=>AdminManageDialog(
+        api:widget.api,user:u,pending:_pendingActions[u.id],
+        onPendingChanged:(request){
+          if(!mounted)return;
+          setState((){
+            if(request==null) {_pendingActions.remove(u.id);}
+            else {_pendingActions[u.id]=request;}
+          });
+        },
+        onChanged:(){if(mounted)_load();},
+        onAccessLost:widget.onAccessLost,
+      ),
+    );
+  }
+
   Widget _userCard(AdminUser u)=>Card(child:Padding(padding:const EdgeInsets.all(16),
     child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Row(children:[
@@ -121,8 +144,13 @@ class _AdminHomeState extends State<AdminHome> {
         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text('@${u.username}',style:Theme.of(context).textTheme.titleMedium),
           Text('ID ${u.id} · ${u.premium?'Premium':'Обычный аккаунт'}'),
+          if(u.premiumUntil!=null)Text('До ${dateLabel(u.premiumUntil)}'),
         ])),
       ]),
+      const SizedBox(height:8),
+      AdminBadgeChip(badge:u.badge),
+      if(_pendingActions.containsKey(u.id))
+        const Text('Есть неподтверждённое действие. Откройте управление для повтора того же запроса.'),
       const SizedBox(height:12),
       Wrap(spacing:16,runSpacing:8,children:[
         Text('Покупные кубки: ${u.stars ?? '—'}'),
@@ -130,8 +158,11 @@ class _AdminHomeState extends State<AdminHome> {
       ]),
       const SizedBox(height:10),
       Wrap(spacing:8,runSpacing:6,children:[
+        FilledButton.icon(key:ValueKey('manage-user-${u.id}'),onPressed:()=>_manageUser(u),
+          icon:const Icon(Icons.tune),label:const Text('Управление')),
         OutlinedButton(onPressed:()=>_switch(2,user:u),child:const Text('Платежи')),
         OutlinedButton(onPressed:()=>_switch(3,user:u),child:const Text('Журнал')),
+        OutlinedButton(onPressed:()=>_switch(4,user:u),child:const Text('Аудит')),
       ]),
     ]),
   ));
@@ -172,6 +203,22 @@ class _AdminHomeState extends State<AdminHome> {
     ]),
   ));
 
+  Widget _auditCard(AdminAudit a)=>Card(child:Padding(padding:const EdgeInsets.all(16),
+    child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text(a.action.label,style:Theme.of(context).textTheme.titleMedium),
+      const SizedBox(height:6),
+      Text('@${a.username} · UID ${a.userId} · ${dateLabel(a.createdAt)}'),
+      Text('Причина: ${a.reason}'),
+      if(a.amount!=null)Text('Значение: ${a.amount}'),
+      if(a.requestedBadge!=null)Text('Запрошенная метка: ${a.requestedBadge!.label}'),
+      const SizedBox(height:8),
+      Text('Результат: ${a.stars??'—'} покупных кубков · Premium до ${dateLabel(a.premiumUntil)}'),
+      AdminBadgeChip(badge:a.resultBadge),
+      Text('Администратор: ${a.actorRef}',style:Theme.of(context).textTheme.bodySmall),
+      SelectableText('Операция: ${a.id}',style:Theme.of(context).textTheme.bodySmall),
+    ]),
+  ));
+
   Widget _panel(){
     final theme=Theme.of(context);
     return ListView(
@@ -183,7 +230,8 @@ class _AdminHomeState extends State<AdminHome> {
           0=>'Сводка с сервера Pingr',
           1=>'Поиск пользователей по username',
           2=>'История платежей и подтверждённые суммы',
-          _=>'Движения валют · только метаданные',
+          3=>'Движения валют · только метаданные',
+          _=>'Подтверждённые административные действия и причины',
         },style:TextStyle(color:theme.colorScheme.onSurfaceVariant)),
         const SizedBox(height:18),
         if(_section==1)
@@ -219,6 +267,10 @@ class _AdminHomeState extends State<AdminHome> {
             if(_ledger.isEmpty)const Text('Записей нет'),
             for(final l in _ledger)Padding(padding:const EdgeInsets.only(top:10),child:_ledgerCard(l)),
           ],
+          if(_section==4)...[
+            if(_audit.isEmpty)const Text('Административных действий пока нет'),
+            for(final a in _audit)Padding(padding:const EdgeInsets.only(top:10),child:_auditCard(a)),
+          ],
           if(_section!=0)...[
             const SizedBox(height:18),
             Wrap(spacing:12,runSpacing:10,crossAxisAlignment:WrapCrossAlignment.center,children:[
@@ -248,8 +300,8 @@ class _AdminHomeState extends State<AdminHome> {
       body:wide?Row(children:[
         SizedBox(width:222,child:NavigationRail(
           extended:true,selectedIndex:_section,onDestinationSelected:_switch,
-          leading:const Padding(padding:EdgeInsets.all(12),child:Chip(label:Text('Только чтение'))),
-          destinations:[for(var i=0;i<4;i++)NavigationRailDestination(icon:Icon(icons[i]),label:Text(labels[i]))],
+          leading:const Padding(padding:EdgeInsets.all(12),child:Chip(label:Text('Управление'))),
+          destinations:[for(var i=0;i<labels.length;i++)NavigationRailDestination(icon:Icon(icons[i]),label:Text(labels[i]))],
         )),
         const VerticalDivider(width:1),
         Expanded(child:_panel()),
@@ -257,7 +309,7 @@ class _AdminHomeState extends State<AdminHome> {
       bottomNavigationBar:wide?null:NavigationBar(
         selectedIndex:_section,onDestinationSelected:_switch,
         labelBehavior:NavigationDestinationLabelBehavior.onlyShowSelected,
-        destinations:[for(var i=0;i<4;i++)NavigationDestination(icon:Icon(icons[i]),label:labels[i])],
+        destinations:[for(var i=0;i<labels.length;i++)NavigationDestination(icon:Icon(icons[i]),label:labels[i])],
       ),
     );
   });

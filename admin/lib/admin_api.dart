@@ -1,5 +1,7 @@
-/// Only four read-only admin data calls. Authentication is a separate step.
-/// Production implements the data calls with server-enforced RPC permissions.
+import 'dart:math';
+
+/// Admin account operations are explicit RPCs, independently authorized by
+/// the database. All payments remain read-only.
 abstract interface class AdminApi {
   Future<List<MfaFactor>> signIn(String email, String password);
   Future<MfaEnrollment> enrollTotp();
@@ -8,6 +10,8 @@ abstract interface class AdminApi {
   Future<ResultPage<AdminUser>> users(String search, int offset);
   Future<ResultPage<AdminPayment>> payments(int offset, {int? userId});
   Future<ResultPage<LedgerRecord>> ledger(int offset, {int? userId});
+  Future<ResultPage<AdminAudit>> audit(int offset, {int? userId});
+  Future<AdminActionResult> applyAction(AdminActionRequest request);
   Future<void> signOut();
   Stream<void> get revoked;
 }
@@ -18,12 +22,23 @@ class AccessDenied implements Exception {
 class SessionExpired implements Exception {
   const SessionExpired();
 }
+class AdminActionRejected implements Exception {
+  final String message;
+  const AdminActionRejected(this.message);
+}
+class AdminActionUncertain implements Exception {
+  const AdminActionUncertain();
+}
 class AdminFailure implements Exception {
   final String message;
   const AdminFailure(this.message);
 }
 String safeMessage(Object error) => error is AdminFailure
     ? error.message
+    : error is AdminActionRejected
+        ? error.message
+        : error is AdminActionUncertain
+            ? 'Результат не подтверждён. Повторите тот же запрос — не создавайте новый.'
     : error is AccessDenied
         ? 'Нет доступа к панели. Обратитесь к владельцу Pingr.'
         : error is SessionExpired
@@ -82,10 +97,14 @@ class AdminUser {
   final int? stars, coins;
   final String username;
   final bool premium;
-  const AdminUser(this.id, this.username, this.stars, this.coins, this.premium);
+  final AdminBadge badge;
+  final String? premiumUntil;
+  const AdminUser(this.id, this.username, this.stars, this.coins, this.premium,
+      {this.badge=AdminBadge.none,this.premiumUntil});
   factory AdminUser.fromJson(Json j) => AdminUser(
     whole(j['id']), requiredText(j['username']),
     j['stars']==null?null:whole(j['stars']), j['coins']==null?null:whole(j['coins']), j['premium'] == true,
+    badge:AdminBadge.parse(j['badge']),premiumUntil:optionalText(j['premium_until']),
   );
 }
 class AdminPayment {
@@ -142,4 +161,127 @@ String dateLabel(String? value) {
   if(d==null) return '—';
   String two(int v)=>v.toString().padLeft(2,'0');
   return '${two(d.day)}.${two(d.month)}.${d.year} ${two(d.hour)}:${two(d.minute)}';
+}
+
+
+enum AdminBadge {
+  none('Без метки'), verified('Верифицирован'), scam('SCAM');
+  final String label;
+  const AdminBadge(this.label);
+  static AdminBadge parse(Object? value) => switch(value) {
+    'verified'=>verified,'scam'=>scam,_=>none,
+  };
+}
+
+enum AdminAction {
+  grantCubes('grant_cubes','Начислить кубки',10000),
+  extendPremium('extend_premium','Продлить Premium',365),
+  setBadge('set_badge','Изменить метку',null);
+  final String wire,label;
+  final int? max;
+  const AdminAction(this.wire,this.label,this.max);
+  static AdminAction parse(Object? value) {
+    for(final a in values) {
+      if(a.wire==value) return a;
+    }
+    throw const AdminFailure('Некорректный вид операции');
+  }
+}
+
+String secureActionId() {
+  final random=Random.secure();
+  final b=List<int>.generate(16,(_)=>random.nextInt(256));
+  b[6]=(b[6]&15)|64;
+  b[8]=(b[8]&63)|128;
+  final h=b.map((n)=>n.toRadixString(16).padLeft(2,'0')).join();
+  return '${h.substring(0,8)}-${h.substring(8,12)}-${h.substring(12,16)}-${h.substring(16,20)}-${h.substring(20)}';
+}
+
+/// Immutable payload including idempotency key. A retry sends all six
+/// original arguments with the same UUID, never a new grant.
+class AdminActionRequest {
+  final String id,reason;
+  final int userId;
+  final AdminAction action;
+  final int? amount;
+  final AdminBadge? badge;
+  const AdminActionRequest._(this.id,this.userId,this.action,this.amount,this.badge,this.reason);
+  factory AdminActionRequest.create({
+    required int userId, required AdminAction action, required String reason,
+    int? amount, AdminBadge? badge,
+  }) {
+    final trimmed=reason.trim();
+    if(userId<=0) throw const AdminActionRejected('Некорректный получатель');
+    if(trimmed.isEmpty || trimmed.runes.length>240 ||
+        RegExp(r'[\x00-\x1f\x7f]').hasMatch(trimmed)) {
+      throw const AdminActionRejected('Причина: от 1 до 240 символов, без управляющих символов.');
+    }
+    if(action==AdminAction.setBadge) {
+      if(badge==null || amount!=null) throw const AdminActionRejected('Выберите метку.');
+    } else {
+      if(badge!=null || amount==null || amount<1 || amount>action.max!) {
+        throw AdminActionRejected('Введите целое число от 1 до ${action.max}.');
+      }
+    }
+    return AdminActionRequest._(secureActionId(),userId,action,amount,badge,trimmed);
+  }
+  Json get params=>{
+    'p_action_id':id,'p_user_id':userId,'p_action':action.wire,
+    'p_amount':amount,'p_badge':badge?.name,'p_reason':reason,
+  };
+  String get description=>switch(action) {
+    AdminAction.grantCubes=>'+$amount покупных кубков',
+    AdminAction.extendPremium=>'+$amount дней Premium',
+    AdminAction.setBadge=>'Метка: ${badge!.label}',
+  };
+}
+
+class AdminActionResult {
+  final String id;
+  final int userId;
+  final AdminAction action;
+  final bool replayed;
+  final int? stars;
+  final AdminBadge badge;
+  final String? premiumUntil,createdAt;
+  const AdminActionResult(this.id,this.userId,this.action,this.replayed,this.stars,
+      this.premiumUntil,this.badge,this.createdAt);
+  factory AdminActionResult.fromJson(Json json,AdminActionRequest request) {
+    final id=requiredText(json['action_id']), userId=whole(json['user_id']);
+    final action=AdminAction.parse(json['action']);
+    if(id!=request.id || userId!=request.userId || action!=request.action ||
+      json['replayed'] is! bool || !const ['none','verified','scam'].contains(json['badge'])) {
+      throw const AdminActionUncertain();
+    }
+    final stars=json['stars']==null?null:whole(json['stars']);
+    final premiumUntil=optionalText(json['premium_until']);
+    final badge=AdminBadge.parse(json['badge']);
+    if((action==AdminAction.grantCubes && stars==null) ||
+        (action==AdminAction.extendPremium && DateTime.tryParse(premiumUntil??'')==null) ||
+        (action==AdminAction.setBadge && badge!=request.badge)) {
+      throw const AdminActionUncertain();
+    }
+    return AdminActionResult(id,userId,action,json['replayed'] as bool,
+      stars,premiumUntil,badge,optionalText(json['created_at']));
+  }
+}
+
+class AdminAudit {
+  final String id,username,actorRef,reason;
+  final int userId;
+  final AdminAction action;
+  final int? amount,stars;
+  final AdminBadge? requestedBadge;
+  final AdminBadge resultBadge;
+  final String? premiumUntil,createdAt;
+  const AdminAudit(this.id,this.userId,this.username,this.actorRef,this.action,this.amount,
+      this.requestedBadge,this.reason,this.stars,this.premiumUntil,this.resultBadge,this.createdAt);
+  factory AdminAudit.fromJson(Json j)=>AdminAudit(
+    requiredText(j['action_id']),whole(j['user_id']),requiredText(j['username']),
+    requiredText(j['actor_ref']),AdminAction.parse(j['action']),
+    j['amount']==null?null:whole(j['amount']),
+    j['badge']==null?null:AdminBadge.parse(j['badge']),requiredText(j['reason']),
+    j['stars']==null?null:whole(j['stars']),optionalText(j['premium_until']),
+    AdminBadge.parse(j['result_badge']),optionalText(j['created_at']),
+  );
 }
