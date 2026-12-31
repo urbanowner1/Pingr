@@ -1,4 +1,4 @@
-# Ryadom / Рядом — copyright
+# Pingr — copyright
 
 © 2026 urbanowner1 and contributors. Ранее проект назывался Pingr.
 

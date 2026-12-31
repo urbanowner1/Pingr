@@ -49,7 +49,7 @@ class StickerPicker extends StatelessWidget {
           const ListTile(
             leading: Icon(CupertinoIcons.square_favorites),
             title: Text('Стикеры'),
-            subtitle: Text('Сапфировые коты · Ryadom'),
+            subtitle: Text('Сапфировые коты · Pingr'),
           ),
           Expanded(
             child: GridView.count(

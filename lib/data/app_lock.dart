@@ -153,7 +153,7 @@ class AppLock extends ChangeNotifier {
     notifyListeners();
     try {
       final ok = await biometrics.authenticate(
-        localizedReason: 'Разблокировать Ryadom',
+        localizedReason: 'Разблокировать Pingr',
         options: const AuthenticationOptions(stickyAuth: true),
       );
       if (ok) {
@@ -188,7 +188,7 @@ class AppLock extends ChangeNotifier {
       throw const FormatException('Биометрия / Windows Hello недоступны');
     if (value &&
         !await biometrics.authenticate(
-          localizedReason: 'Разрешить разблокировку Ryadom',
+          localizedReason: 'Разрешить разблокировку Pingr',
           options: const AuthenticationOptions(stickyAuth: true),
         ))
       return;

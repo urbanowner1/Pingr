@@ -23,7 +23,7 @@ void main() {
       late Session session;
       late Chat chat;
       await tester.runAsync(() async {
-        root = await Directory.systemTemp.createTemp('ryadom-start-');
+        root = await Directory.systemTemp.createTemp('pingr-start-');
         store = await Store.initialize(databaseFactoryFfi, root);
         final owner = await store.register(
           'owner@test.org',
@@ -91,7 +91,7 @@ void main() {
       late Store store;
       late Session session;
       await tester.runAsync(() async {
-        root = await Directory.systemTemp.createTemp('ryadom-footer-');
+        root = await Directory.systemTemp.createTemp('pingr-footer-');
         store = await Store.initialize(databaseFactoryFfi, root);
         session = Session(store);
         await session.activate(
@@ -119,7 +119,7 @@ void main() {
         400,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text(ryadomCopyright), findsOneWidget);
+      expect(find.text(pingrCopyright), findsOneWidget);
       final link = tester.widget<TextButton>(
         find.byKey(const ValueKey('source-link')),
       );

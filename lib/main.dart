@@ -34,7 +34,7 @@ Future<void> main(List<String> args) async {
         size: Size(1000, 720),
         minimumSize: Size(440, 520),
         center: true,
-        title: 'Ryadom',
+        title: 'Pingr',
       ),
       () async {
         await windowManager.show();
@@ -44,7 +44,7 @@ Future<void> main(List<String> args) async {
   }
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks([
-      'Ryadom · MIT',
+      'Pingr · MIT',
     ], await rootBundle.loadString('LICENSE'));
   });
   LicenseRegistry.addLicense(() async* {
@@ -66,7 +66,7 @@ Future<void> main(List<String> args) async {
             child: Padding(
               padding: EdgeInsets.all(32),
               child: Text(
-                'Эта сборка Ryadom не настроена. Используйте готовый выпуск или задайте параметры сборки по инструкции проекта.',
+                'Эта сборка Pingr не настроена. Используйте готовый выпуск или задайте параметры сборки по инструкции проекта.',
                 textAlign: TextAlign.center,
               ),
             ),
@@ -96,7 +96,7 @@ Future<void> main(List<String> args) async {
         home: Scaffold(
           body: Center(
             child: Text(
-              'Не удалось открыть защищённые настройки устройства. Перезапустите Ryadom.',
+              'Не удалось открыть защищённые настройки устройства. Перезапустите Pingr.',
             ),
           ),
         ),
@@ -176,7 +176,7 @@ class _PingrState extends State<Pingr> with WidgetsBindingObserver {
               widget.session.active?.id,
             )),
             scaffoldMessengerKey: _messenger,
-            title: 'Ryadom',
+            title: 'Pingr',
             debugShowCheckedModeBanner: false,
             builder: (context, child) => TooltipVisibility(
               visible: a.tooltips,

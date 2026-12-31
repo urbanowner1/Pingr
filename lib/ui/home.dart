@@ -474,7 +474,7 @@ class _HomeState extends State<HomeScreen> {
                 const PingrMark(size: 32),
                 const SizedBox(width: 10),
                 const Text(
-                  'Ryadom',
+                  'Pingr',
                   style: TextStyle(
                     fontSize: 23,
                     fontWeight: FontWeight.w700,
