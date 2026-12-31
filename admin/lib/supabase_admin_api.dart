@@ -1,6 +1,55 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'admin_api.dart';
 
+/// Only known, non-sensitive diagnosis codes are translated. Never display
+/// AuthException.message, raw responses, JWTs, TOTP secrets or account data.
+Exception mfaFailure(Object error, {required bool verifying}) {
+  if (error is AdminFailure || error is AccessDenied || error is SessionExpired) {
+    return error as Exception;
+  }
+  if(error is AuthSessionMissingException) return const SessionExpired();
+  if(error is AuthException) {
+    switch(error.code) {
+      case 'mfa_totp_enroll_not_enabled':
+        return const AdminFailure('Сервер Supabase не разрешает подключение TOTP. Владелец должен включить TOTP Enroll и Verify в Authentication → Multi-Factor (MFA). [MFA-ENROLL-DISABLED]');
+      case 'mfa_totp_verify_not_enabled':
+        return const AdminFailure('Сервер Supabase не разрешает проверку TOTP. Владелец должен включить TOTP Verify. [MFA-VERIFY-DISABLED]');
+      case 'mfa_factor_name_conflict':
+      case 'mfa_verified_factor_exists':
+        return const AdminFailure('У аккаунта уже есть аутентификатор. Войдите заново и проверьте список факторов. [MFA-EXISTS]');
+      case 'too_many_enrolled_mfa_factors':
+        return const AdminFailure('Достигнут лимит аутентификаторов. Обратитесь к владельцу; существующие факторы не удалены. [MFA-LIMIT]');
+      case 'mfa_factor_not_found':
+        return const AdminFailure('Аутентификатор не найден. Войдите заново. [MFA-NOT-FOUND]');
+      case 'mfa_challenge_expired':
+      case 'mfa_verification_failed':
+      case 'mfa_verification_rejected':
+        return const AdminFailure('Код не подтверждён. Получите актуальные шесть цифр и повторите. [MFA-CODE]');
+      case 'mfa_ip_address_mismatch':
+        return const AdminFailure('Подключение и проверка должны выполняться через одну сеть. [MFA-NETWORK-CHANGED]');
+      case 'session_not_found':
+      case 'session_expired':
+      case 'bad_jwt':
+      case 'no_authorization':
+      case 'insufficient_aal':
+      case 'reauthentication_needed':
+        return const SessionExpired();
+      case 'over_request_rate_limit':
+        return const AdminFailure('Слишком много попыток. Подождите и повторите. [MFA-RATE]');
+    }
+    final status=int.tryParse(error.statusCode??'');
+    if(status==401 || status==403) return const SessionExpired();
+    if(status==429) return const AdminFailure('Слишком много попыток. Подождите и повторите. [MFA-RATE]');
+    if(status==null) return const AdminFailure('Не удалось связаться с Auth API. Проверьте соединение и повторите. [MFA-NET]');
+    if(status>=500 && status<=599) return const AdminFailure('Сервис аутентификации временно недоступен. Повторите позже. [MFA-SERVER]');
+    final label=verifying?'Не удалось подтвердить код.':'Не удалось настроить аутентификатор.';
+    if(status>=400 && status<=499) return AdminFailure('$label Код ответа: $status. [MFA-HTTP]');
+    return AdminFailure('$label [MFA-RESPONSE]');
+  }
+  if(error is ArgumentError) return const AdminFailure('Не удалось подготовить запрос настройки 2FA. [MFA-CLIENT]');
+  return const AdminFailure('Некорректный ответ при подключении 2FA. Войдите заново перед следующей попыткой. [MFA-RESPONSE]');
+}
+
 /// No service-role key, custom claims or client-side admin permissions.
 /// The database enforces both its own allowlist and AAL2 for every data RPC.
 class SupabaseAdminApi implements AdminApi {
@@ -54,14 +103,19 @@ class SupabaseAdminApi implements AdminApi {
   Future<MfaEnrollment> enrollTotp() async {
     if(await _rpc('pingr_admin_can_enroll') != true) throw const AccessDenied();
     try {
-      final result=await client.auth.mfa.enroll(factorType:FactorType.totp);
+      // gotrue 2.13.0 requires issuer for TOTP even though the
+      // parameter is nullable. Without it the SDK throws before HTTP.
+      final result=await client.auth.mfa.enroll(
+        factorType:FactorType.totp,
+        issuer:'Pingr Admin',
+      );
       final secret=result.totp?.secret;
       if(secret==null || secret.isEmpty) {
-        throw const AdminFailure('Не удалось настроить аутентификатор');
+        throw const AdminFailure('Сервер не вернул данные настройки. Войдите заново перед следующей попыткой. [MFA-RESPONSE]');
       }
       return MfaEnrollment(result.id,secret);
-    } catch (_) {
-      throw const AdminFailure('Не удалось настроить аутентификатор. Попробуйте снова.');
+    } catch (error) {
+      throw mfaFailure(error,verifying:false);
     }
   }
 
@@ -71,8 +125,8 @@ class SupabaseAdminApi implements AdminApi {
     try {
       final challenge=await client.auth.mfa.challenge(factorId:factorId);
       await client.auth.mfa.verify(factorId:factorId,challengeId:challenge.id,code:code);
-    } catch (_) {
-      throw const AdminFailure('Код не подтверждён. Получите актуальные шесть цифр и повторите.');
+    } catch (error) {
+      throw mfaFailure(error,verifying:true);
     }
   }
 
