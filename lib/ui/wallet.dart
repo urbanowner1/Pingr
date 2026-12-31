@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
+import '../data/platega_checkout.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -70,29 +70,6 @@ class _WalletPageState extends State<WalletPage>
     _wallet?.dispose();
     _tabs.dispose();
     super.dispose();
-  }
-
-  Future<void> _buyStars(StarPack pack) async {
-    if (_busy) return;
-    await showDialog<void>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: const Text('Оплата пока недоступна'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('${pack.title.isEmpty ? '${pack.stars} кубков' : pack.title} · ${_formatRub(pack.priceRub)} ₽'),
-            const SizedBox(height: 8),
-            const Text('Платёжная система подключается. Деньги не списаны.'),
-            const _CheckoutDocuments(),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Понятно')),
-        ],
-      ),
-    );
   }
 
   Future<void> _run(Future<void> Function(WalletController c) action) async {
@@ -190,13 +167,10 @@ class _WalletPageState extends State<WalletPage>
                           busy: _busy,
                           onRefresh: () => _run((x) => x.refresh()),
                         ),
-                        if (kIsWeb)
-                          WebCheckout(embedded: true, selectedPack: widget.selectedPack)
-                        else _PacksTab(
-                          wallet: c,
-                          busy: _busy,
-                          onBuy: (pack) => _buyStars(pack),
+                        WebCheckout(
+                          embedded: true,
                           selectedPack: widget.selectedPack,
+                          onWalletRefresh: c?.refresh,
                         ),
                         _ShopTab(
                           wallet: c,
@@ -329,89 +303,6 @@ class _CurrencyCard extends StatelessWidget {
         ],
       ),
     ),
-  );
-}
-
-class _PacksTab extends StatelessWidget {
-  final WalletController? wallet;
-  final bool busy;
-  final Future<void> Function(StarPack pack) onBuy;
-  final String? selectedPack;
-
-  const _PacksTab({
-    required this.wallet,
-    required this.busy,
-    required this.onBuy,
-    this.selectedPack,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final packs = (wallet?.packs ?? const <StarPack>[])
-        .where((pack) => pack.priceRub > 0 && pack.priceRub <= 10000)
-        .toList();
-    final selected = packs.where((pack) => pack.id == selectedPack).toList();
-    final shown = selected.isEmpty ? packs : selected;
-    if (packs.isEmpty) {
-      return const Center(child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [Text('Пакеты кубков недоступны'), _CheckoutDocuments()],
-      ));
-    }
-    return ListView.separated(
-      padding: const EdgeInsets.all(20),
-      itemCount: shown.length + 1,
-      separatorBuilder: (_, _) => const SizedBox(height: 10),
-      itemBuilder: (context, i) {
-        if (i == 0) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: const _CheckoutDocuments(),
-          );
-        }
-        final pack = shown[i - 1];
-        return Card(
-          child: ListTile(
-            leading: const Icon(CupertinoIcons.star_fill, color: Color(0xFFD9A62E)),
-            title: Text(pack.title.isEmpty ? '${pack.stars} кубков' : pack.title),
-            subtitle: Text(
-              pack.bonusStars > 0
-                  ? 'Каждая покупка: +${pack.bonusStars} бонусом'
-                  : 'Без бонуса',
-            ),
-            trailing: FilledButton(
-              onPressed: busy ? null : () => onBuy(pack),
-              child: Text('Купить · ${_formatRub(pack.priceRub)} ₽'),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _CheckoutDocuments extends StatelessWidget {
-  const _CheckoutDocuments();
-
-  Future<void> _open(BuildContext context, String path) async {
-    try {
-      final opened = await launchUrl(Uri.https('pingr.pw', path),
-          mode: LaunchMode.externalApplication);
-      if (!opened) throw StateError('Не удалось открыть ссылку');
-    } catch (error) {
-      if (context.mounted) report(context, error);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => Wrap(
-    children: [
-      TextButton(onPressed: () => _open(context, '/privacy.html'),
-          child: const Text('Политика конфиденциальности')),
-      TextButton(onPressed: () => _open(context, '/terms.html'),
-          child: const Text('Пользовательское соглашение')),
-      const SupportContacts(),
-    ],
   );
 }
 
@@ -883,15 +774,25 @@ class _HistoryTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final rows = wallet?.history ?? const <WalletEntry>[];
-    if (rows.isEmpty) {
+    final payments = wallet?.payments ?? const <CubePayment>[];
+    if (rows.isEmpty && payments.isEmpty) {
       return const Center(child: Text('Движений пока нет'));
     }
     return ListView.separated(
       padding: const EdgeInsets.all(20),
-      itemCount: rows.length,
+      itemCount: payments.length + rows.length,
       separatorBuilder: (_, _) => const Divider(height: 1),
       itemBuilder: (context, i) {
-        final e = rows[i];
+        if (i < payments.length) {
+          final payment = payments[i];
+          return ListTile(
+            leading: const Icon(Icons.receipt_long_outlined),
+            title: Text('Заказ №${payment.id} · ${formatKopecks(payment.kopecks)}'),
+            subtitle: Text(payment.label),
+            trailing: Text('${payment.stars} кубков'),
+          );
+        }
+        final e = rows[i - payments.length];
         final positive = e.delta >= 0;
         return ListTile(
           leading: Icon(
@@ -911,16 +812,6 @@ class _HistoryTab extends StatelessWidget {
       },
     );
   }
-}
-
-String _formatRub(double v) {
-  final n = v.round().toString();
-  final buf = StringBuffer();
-  for (var i = 0; i < n.length; i++) {
-    if (i > 0 && (n.length - i) % 3 == 0) buf.write(' ');
-    buf.write(n[i]);
-  }
-  return buf.toString();
 }
 
 String _formatDate(DateTime? d) {

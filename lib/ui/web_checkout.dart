@@ -1,3 +1,6 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
+import '../data/platega_checkout.dart';
+import 'cube_checkout_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'support_contacts.dart';
@@ -9,7 +12,8 @@ import '../data/wallet.dart';
 class WebCheckout extends StatefulWidget {
   final String? selectedPack;
   final bool embedded;
-  const WebCheckout({super.key, this.selectedPack, this.embedded = false});
+  final Future<void> Function()? onWalletRefresh;
+  const WebCheckout({super.key, this.selectedPack, this.embedded = false, this.onWalletRefresh});
 
   @override
   State<WebCheckout> createState() => _WebCheckoutState();
@@ -51,90 +55,49 @@ class _WebCheckoutState extends State<WebCheckout> {
 
   String _price(StarPack pack) => '${pack.priceRub.toStringAsFixed(pack.priceRub % 1 == 0 ? 0 : 2).replaceAll('.', ',')} ₽';
 
-  Future<void> _checkout(int cubes, String price) async {
-    final user = Scope.of(context).active;
-    if (user == null) return;
+  Future<void> _checkout(CubeOrder order) async {
+    final session = Scope.of(context);
+    final user = session.active;
+    final store = session.store;
+    if (user == null || store is! CloudStore || store.actor != user.id) return;
+    bool sameAccount() => mounted && session.active?.id == user.id && identical(session.store, store);
+    void requireAccount() {
+      if (!sameAccount()) throw const FormatException('Аккаунт изменился. Откройте покупку заново.');
+    }
+
     await showDialog<void>(
       context: context,
-      builder: (dialog) {
-        final theme = Theme.of(dialog);
-        final colors = theme.colorScheme;
-        return Dialog(
-          insetPadding: const EdgeInsets.all(20),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Icon(Icons.account_balance_outlined, color: colors.primary),
-                      const SizedBox(width: 10),
-                      Expanded(child: Text('Оплата через СБП', style: theme.textTheme.titleLarge)),
-                      IconButton(
-                        tooltip: 'Закрыть',
-                        onPressed: () => Navigator.pop(dialog),
-                        icon: const Icon(Icons.close),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: colors.surfaceContainerHigh,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _SummaryRow(label: 'Будет начислено', value: '$cubes кубков'),
-                          const SizedBox(height: 10),
-                          _SummaryRow(label: 'Аккаунт', value: '@${user.username}'),
-                          const Divider(height: 26),
-                          _SummaryRow(label: 'Итого', value: price, strong: true),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: colors.secondaryContainer,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(Icons.info_outline, color: colors.onSecondaryContainer, size: 20),
-                        const SizedBox(width: 10),
-                        Expanded(child: Text(
-                          'Оплата временно недоступна. Деньги не списаны.',
-                          style: TextStyle(color: colors.onSecondaryContainer),
-                        )),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  const _Policies(),
-                  const SizedBox(height: 4),
-                  FilledButton(
-                    onPressed: () => Navigator.pop(dialog),
-                    child: const Text('Понятно'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
+      barrierDismissible: false,
+      builder: (dialog) => CubeCheckoutDialog(
+        username: user.username,
+        order: order,
+        documents: const _Policies(),
+        create: () async {
+          requireAccount();
+          final result = await store.createCubeCheckout(user.id, order);
+          requireAccount();
+          return result;
+        },
+        open: (url, sameWindow) {
+          requireAccount();
+          return CubeCheckoutDialog.openForm(url, sameWindow);
+        },
+        check: (id) async {
+          requireAccount();
+          final rows = await store.cubePayments(user.id);
+          final balance = await store.featureRpc('wallet');
+          requireAccount();
+          if (balance is! Map || balance['stars'] is! int) {
+            throw const FormatException('Не удалось получить баланс');
+          }
+          final payment = rows.where((row) => row.id == id).firstOrNull;
+          await widget.onWalletRefresh?.call();
+          requireAccount();
+          return (balance: balance['stars'] as int, payment: payment);
+        },
+      ),
     );
+    if (sameAccount()) await widget.onWalletRefresh?.call();
   }
 
   @override
@@ -218,11 +181,11 @@ class _WebCheckoutState extends State<WebCheckout> {
                                   ? null
                                   : () {
                                       final amount = _customAmount!;
-                                      _checkout(amount, '$amount ₽');
+                                      _checkout(CubeOrder.custom(amount));
                                     },
                               child: Text(_customAmount == null
-                                  ? 'Оплатить через СБП'
-                                  : 'Оплатить через СБП · $_customAmount ₽'),
+                                  ? 'Купить через Platega'
+                                  : 'Купить через Platega · $_customAmount ₽'),
                             ),
                           ],
                         ),
@@ -250,7 +213,7 @@ class _WebCheckoutState extends State<WebCheckout> {
                                 pack: pack,
                                 price: _price(pack),
                                 selected: pack.id == widget.selectedPack,
-                                onPay: user == null ? null : () => _checkout(pack.totalStars, _price(pack)),
+                                onPay: user == null ? null : () => _checkout(CubeOrder.pack(pack.id, pack.totalStars, (pack.priceRub * 100).round())),
                               ),
                             ),
                         ],
@@ -294,7 +257,7 @@ class _WebCheckoutState extends State<WebCheckout> {
                         );
                       },
                     ),
-                    TextButton(
+                    if (kIsWeb && !widget.embedded) TextButton(
                       onPressed: () => launchUrl(Uri.https('web.pingr.pw', '/account/'), webOnlyWindowName: '_self'),
                       child: const Text('Личный кабинет → Магазин'),
                     ),
@@ -365,31 +328,9 @@ class _PackCard extends StatelessWidget {
             style: TextStyle(color: colors.onSurfaceVariant),
           ),
           const SizedBox(height: 14),
-          FilledButton(onPressed: onPay, child: const Text('Оплатить через СБП')),
+          FilledButton(onPressed: onPay, child: const Text('Купить через Platega')),
         ],
       ),
-    );
-  }
-}
-
-class _SummaryRow extends StatelessWidget {
-  final String label, value;
-  final bool strong;
-  const _SummaryRow({required this.label, required this.value, this.strong = false});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(child: Text(label, style: TextStyle(color: theme.colorScheme.onSurfaceVariant))),
-        const SizedBox(width: 12),
-        Flexible(
-          child: Text(value, textAlign: TextAlign.end,
-              style: strong ? theme.textTheme.titleLarge : theme.textTheme.labelLarge),
-        ),
-      ],
     );
   }
 }

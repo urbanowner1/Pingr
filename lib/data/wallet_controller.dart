@@ -1,3 +1,4 @@
+import 'platega_checkout.dart';
 import 'package:flutter/foundation.dart';
 import 'cloud_store.dart';
 import 'wallet.dart';
@@ -18,6 +19,7 @@ class WalletController extends ChangeNotifier {
 
   Wallet wallet = Wallet.empty;
   List<WalletEntry> history = const [];
+  List<CubePayment> payments = const [];
   List<StarPack> packs = const [];
   List<ShopItem> shop = const [];
   List<InventoryItem> inventory = const [];
@@ -34,6 +36,7 @@ class WalletController extends ChangeNotifier {
     shopError = null;
     wallet = Wallet.empty;
     history = const [];
+    payments = const [];
     packs = const [];
     shop = const [];
     inventory = const [];
@@ -85,6 +88,7 @@ class WalletController extends ChangeNotifier {
       load('wallet_history',
           (rows) => history = _list(rows).map((e) => WalletEntry.from(_map(e))).toList(),
           args: {'p_limit': 50}),
+      load('payments', (rows) => payments = _list(rows).map(CubePayment.parse).whereType<CubePayment>().toList(), args: {'p_limit': 50}),
       load('star_packs',
           (rows) => packs = _list(rows).map((e) => StarPack.from(_map(e))).toList()),
       load('shop',
@@ -104,19 +108,6 @@ class WalletController extends ChangeNotifier {
     );
     history = _list(rows).map((e) => WalletEntry.from(_map(e))).toList();
     if (!_disposed) notifyListeners();
-  }
-
-  /// Создаёт платёж и возвращает ссылку на оплату ЮKassa.
-  Future<PaymentIntent> buyStars(String packId) async {
-    final res = await _call(
-      () => cloud.featureRpc('stars_create_payment', {'p_pack': packId}),
-    );
-    final intent = PaymentIntent.from(_map(res));
-    return intent.checkoutUrl.isEmpty || intent.checkoutUrl.startsWith('http')
-        ? intent
-        : intent.copyWithCheckoutUrl(
-            '${cloud.config.url.replaceFirst(RegExp(r'/$'), '')}${intent.checkoutUrl}',
-          );
   }
 
   Future<void> buyItem(String itemId) async {

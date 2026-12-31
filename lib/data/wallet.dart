@@ -2,7 +2,7 @@
 ///
 /// All shapes mirror the JSON produced by migration 009:
 ///   pingr_wallet, pingr_wallet_history, pingr_star_packs,
-///   pingr_shop, pingr_inventory, pingr_stars_create_payment.
+///   pingr_shop, pingr_inventory, pingr_payments.
 library;
 
 int _asInt(Object? v) => v is num ? v.toInt() : int.tryParse('$v') ?? 0;
@@ -169,36 +169,4 @@ class Gift {
       direction = data['direction'] as String? ?? 'in';
 
   bool get isOutgoing => direction == 'out';
-}
-
-/// Результат создания платежа: id, пакет и ссылка на оплату.
-class PaymentIntent {
-  final int paymentId;
-  final String packId;
-  final int stars;
-  final double amountRub;
-  final String checkoutUrl;
-
-  PaymentIntent.from(Map data)
-    : paymentId = _asInt(data['payment_id']),
-      packId = data['pack_id'] as String? ?? '',
-      stars = _asInt(data['stars']),
-      amountRub = _asDouble(data['amount_rub']),
-      checkoutUrl = data['checkout_url'] as String? ?? '';
-
-  const PaymentIntent._raw(
-    this.paymentId,
-    this.packId,
-    this.stars,
-    this.amountRub,
-    this.checkoutUrl,
-  );
-
-  PaymentIntent copyWithCheckoutUrl(String url) => PaymentIntent._raw(
-    paymentId,
-    packId,
-    stars,
-    amountRub,
-    url,
-  );
 }

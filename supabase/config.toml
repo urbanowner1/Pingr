@@ -5,3 +5,11 @@ verify_jwt = false
 [functions.pingr-bot-api]
 verify_jwt = false
 # A bot bearer token is hashed and checked by service-only RPCs.
+
+[functions.platega-pay]
+# GoTrue verifies the user access token inside the function (ES256 and legacy JWTs).
+verify_jwt = false
+
+[functions.platega-webhook]
+# Provider sends X-MerchantId + X-Secret, not a Supabase JWT.
+verify_jwt = false

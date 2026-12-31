@@ -1,3 +1,4 @@
+import 'platega_checkout.dart';
 import 'media_filename.dart';
 import 'media_files.dart';
 import 'dart:async';
@@ -644,6 +645,28 @@ class CloudStore extends ChatStore {
     } finally {
       if (await partial.exists()) await partial.delete();
     }
+  }
+
+  Future<CubeCheckout> createCubeCheckout(int actor, CubeOrder order) async {
+    _checkActor(actor);
+    try {
+      final data = await _json('/functions/v1/platega-pay', order.body);
+      _checkActor(actor);
+      return CubeCheckout.fromReply(data, order);
+    } on CloudFailure catch (e) {
+      if (e.status == 404 || e.status == 503) {
+        throw const FormatException('Оплата сейчас недоступна. Новый счёт не открыт.');
+      }
+      rethrow;
+    }
+  }
+
+  Future<List<CubePayment>> cubePayments(int actor) async {
+    _checkActor(actor);
+    final rows = await _rpc('payments', {'p_limit': 50});
+    _checkActor(actor);
+    if (rows is! List) throw const FormatException('Не удалось получить историю оплат');
+    return rows.map(CubePayment.parse).whereType<CubePayment>().toList();
   }
 
   Future<dynamic> featureRpc(
