@@ -5,6 +5,7 @@ import '../data/models.dart';
 import '../data/session.dart';
 import '../data/search_target.dart';
 import 'shared.dart';
+import 'profile_badge.dart';
 
 List<SearchTarget> recentSearches(Session session) {
   final raw = session.option<List>('recentSearches', const []);
@@ -134,6 +135,10 @@ class _SearchPaneState extends State<SearchPane> {
             overflow: TextOverflow.ellipsis,
           ),
         ),
+        if (target.chat != null && target.chat!.isSelf == false)
+          PublicProfileBadge(target.chat!.peerId)
+        else if (target.user != null && !recent)
+          ProfileBadgeMark(target.user!.badge),
         if (target.isBot) const BotBadge(),
       ],
     ),

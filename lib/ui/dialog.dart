@@ -26,6 +26,7 @@ import '../data/models.dart';
 import '../data/polls.dart';
 import '../data/session.dart';
 import 'shared.dart';
+import 'profile_badge.dart';
 import 'bot_buttons.dart';
 import 'motion.dart';
 import 'chat_surface.dart';
@@ -587,7 +588,7 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
             for (final c in chats)
               ListTile(
                 leading: const Icon(CupertinoIcons.chat_bubble),
-                title: Text(c.title),
+                title: NameWithBadge(name: c.title, badge: c.isSelf ? null : PublicProfileBadge(c.peerId)),
                 onTap: () => Navigator.pop(ctx, c),
               ),
           ],
@@ -1685,6 +1686,7 @@ class _DialogState extends State<DialogScreen> with WidgetsBindingObserver {
                             ),
                           ),
                         ),
+                        if (!c.isSelf) PublicProfileBadge(c.peerId),
                         if (botChat) const BotBadge(),
                       ],
                     ),
