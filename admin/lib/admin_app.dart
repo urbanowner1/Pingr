@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'admin_api.dart';
 import 'admin_home.dart';
+import 'admin_theme.dart';
 
 enum _Gate { login, mfa, denied, home }
 
@@ -146,22 +147,41 @@ class _AdminAppState extends State<AdminApp> {
 
   InputDecoration _input(String label,IconData icon)=>InputDecoration(labelText:label,prefixIcon:Icon(icon));
 
+  Widget _welcome(BuildContext context) {
+    final t=Theme.of(context);
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      DecoratedBox(decoration:BoxDecoration(
+        color:t.colorScheme.primaryContainer,borderRadius:BorderRadius.circular(12)),
+        child:Padding(padding:const EdgeInsets.symmetric(horizontal:14,vertical:9),
+          child:Text('TEAMURBAN  /  PINGR',style:t.textTheme.labelLarge?.copyWith(
+            color:t.colorScheme.onPrimaryContainer,letterSpacing:1.5)))),
+      const SizedBox(height:24),
+      Text('Управляйте\nPingr уверенно.',style:t.textTheme.headlineLarge?.copyWith(fontSize:42)),
+      const SizedBox(height:14),
+      Text('Сводка проекта, пользователи, платежи и журнал движений. Всё в одной панели наблюдения.',
+          style:t.textTheme.bodyLarge?.copyWith(color:t.colorScheme.onSurfaceVariant,height:1.6)),
+      const SizedBox(height:30),
+      for(final item in const [
+        (Icons.verified_user_outlined,'Доступ только по разрешению'),
+        (Icons.security_outlined,'Обязательная двухфакторная защита'),
+        (Icons.visibility_outlined,'Данные доступны только на чтение'),
+      ]) Padding(padding:const EdgeInsets.only(bottom:13),child:Row(children:[
+        Icon(item.$1,color:t.colorScheme.secondary,size:21),const SizedBox(width:12),
+        Expanded(child:Text(item.$2,style:t.textTheme.bodyMedium)),
+      ])),
+    ]);
+  }
+
   Widget _gateCard(BuildContext context){
     final theme=Theme.of(context);
-    return Scaffold(
-      body:SafeArea(child:Center(child:SingleChildScrollView(
-        padding:const EdgeInsets.all(24),
-        child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:440),
+    final form=ConstrainedBox(constraints:const BoxConstraints(maxWidth:440),
           child:Card(child:Padding(padding:const EdgeInsets.all(28),
             child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-              Row(children:[
-                Container(padding:const EdgeInsets.all(12),decoration:BoxDecoration(
-                  color:theme.colorScheme.primary,borderRadius:BorderRadius.circular(14)),
-                  child:Icon(Icons.bolt,color:theme.colorScheme.onPrimary)),
-                const SizedBox(width:12),
-                Text('Pingr Admin',style:theme.textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.w800)),
-              ]),
-              const SizedBox(height:24),
+              const PingrBrand(size:48),
+              const SizedBox(height:14),
+              Text('ПАНЕЛЬ НАБЛЮДЕНИЯ',style:theme.textTheme.labelSmall?.copyWith(
+                color:theme.colorScheme.secondary,letterSpacing:1.2)),
+              const SizedBox(height:18),
               if(_gate==_Gate.login)...[
                 Text('Вход администратора',style:theme.textTheme.titleLarge),
                 const SizedBox(height:6),
@@ -220,10 +240,22 @@ class _AdminAppState extends State<AdminApp> {
               if(_busy)...[const SizedBox(height:14),const LinearProgressIndicator()],
               if(_error!=null)...[const SizedBox(height:12),Text(_error!,style:TextStyle(color:theme.colorScheme.error))],
             ]),
-          )),
-        ),
-      ))),
-    );
+          )));
+    return Scaffold(body:DecoratedBox(
+      decoration:const BoxDecoration(gradient:RadialGradient(
+        center:Alignment(-.75,-.7),radius:1.15,
+        colors:[Color(0xFF172F51),Color(0xFF0D141D)])),
+      child:SafeArea(child:LayoutBuilder(builder:(context,bounds){
+        final wide=bounds.maxWidth>=900 && _gate==_Gate.login;
+        return Center(child:SingleChildScrollView(
+          padding:EdgeInsets.all(wide?48:20),
+          child:wide?ConstrainedBox(constraints:const BoxConstraints(maxWidth:980),
+            child:Row(children:[Expanded(child:_welcome(context)),
+              const SizedBox(width:64),SizedBox(width:420,child:form)]))
+              :form,
+        ));
+      })),
+    ));
   }
 
   @override
@@ -231,11 +263,7 @@ class _AdminAppState extends State<AdminApp> {
     debugShowCheckedModeBanner:false,title:'Pingr Admin',
     locale:const Locale('ru'),supportedLocales:const [Locale('ru'),Locale('en')],
     localizationsDelegates:GlobalMaterialLocalizations.delegates,
-    theme:ThemeData(useMaterial3:true,colorScheme:ColorScheme.fromSeed(
-      seedColor:const Color(0xFF3876FF),brightness:Brightness.dark),
-      scaffoldBackgroundColor:const Color(0xFF10131B),
-      inputDecorationTheme:const InputDecorationTheme(border:OutlineInputBorder()),
-      cardTheme:const CardThemeData(margin:EdgeInsets.zero)),
+    theme:pingrAdminTheme(),
     home:Listener(
       onPointerDown:(_)=>_activity(),onPointerSignal:(_)=>_activity(),
       child:Focus(onKeyEvent:(_,__) {_activity();return KeyEventResult.ignored;},

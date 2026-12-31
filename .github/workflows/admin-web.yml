@@ -39,6 +39,17 @@ jobs:
         run: |
           python3 scripts/test_version_web.py
           python3 scripts/version_web.py admin/build/web
+      - name: Verify actual login rendering with local font and strict CSP
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pingr-admin-browser" --ignore-scripts --no-audit --no-fund playwright-core@1.51.1 pngjs@7.0.0
+          node admin/test/web_login_smoke.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Pingr-Admin-Login-Preview
+          path: ${{ runner.temp }}/pingr-admin-login-preview/
+          if-no-files-found: warn
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
           name: Pingr-Admin-Web

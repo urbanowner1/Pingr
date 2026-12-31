@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:logging/logging.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'admin_app.dart';
+import 'admin_theme.dart';
 import 'supabase_admin_api.dart';
 
 /// PKCE is unused for password/TOTP auth; never persist its scratch data.
@@ -23,7 +24,7 @@ Future<void> main() async {
   if(!RegExp(r'^https://[a-z0-9-]+\.supabase\.co/?$').hasMatch(url) ||
       !RegExp(r'^sb_publishable_[A-Za-z0-9_-]+$').hasMatch(key) ||
       key=='sb_publishable_example') {
-    runApp(const MaterialApp(home:Scaffold(body:Center(
+    runApp(MaterialApp(theme:pingrAdminTheme(),home:const Scaffold(body:Center(
       child:Text('Панель не настроена. Обратитесь к владельцу Pingr.'),
     ))));
     return;
@@ -42,7 +43,7 @@ Future<void> main() async {
     );
     runApp(AdminApp(api:SupabaseAdminApi(Supabase.instance.client)));
   } catch (_) {
-    runApp(const MaterialApp(home:Scaffold(body:Center(
+    runApp(MaterialApp(theme:pingrAdminTheme(),home:const Scaffold(body:Center(
       child:Text('Не удалось запустить Pingr Admin. Обновите страницу.'),
     ))));
   }

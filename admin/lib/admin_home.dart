@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'admin_api.dart';
+import 'admin_theme.dart';
 
 class AdminHome extends StatefulWidget {
   final AdminApi api;
@@ -235,13 +236,9 @@ class _AdminHomeState extends State<AdminHome> {
   @override
   Widget build(BuildContext context)=>LayoutBuilder(builder:(context,bounds){
     final wide=bounds.maxWidth>=840;
-    final colors=Theme.of(context).colorScheme;
     return Scaffold(
       appBar:AppBar(
-        title:Row(mainAxisSize:MainAxisSize.min,children:[
-          Icon(Icons.bolt,color:colors.primary),const SizedBox(width:8),
-          const Flexible(child:Text('Pingr Admin',overflow:TextOverflow.ellipsis)),
-        ]),
+        title:const PingrBrand(size:36),
         actions:[
           IconButton(tooltip:'Обновить',onPressed:_loading?null:_load,icon:const Icon(Icons.refresh)),
           IconButton(tooltip:'Выйти',onPressed:widget.onSignOut,icon:const Icon(Icons.logout)),
