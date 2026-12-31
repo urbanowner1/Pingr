@@ -1,0 +1,250 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'admin_api.dart';
+import 'admin_home.dart';
+
+enum _Gate { login, mfa, denied, home }
+
+class AdminApp extends StatefulWidget {
+  final AdminApi api;
+  const AdminApp({super.key,required this.api});
+  @override
+  State<AdminApp> createState()=>_AdminAppState();
+}
+class _AdminAppState extends State<AdminApp> {
+  final _email=TextEditingController(), _password=TextEditingController(), _code=TextEditingController();
+  _Gate _gate=_Gate.login;
+  bool _busy=false, _closing=false;
+  String? _error, _factorId;
+  List<MfaFactor> _factors=[];
+  MfaEnrollment? _enrollment;
+  Overview? _overview;
+  late final StreamSubscription<void> _authEvents;
+  Timer? _idle;
+  int _epoch=0;
+
+  @override
+  void initState() {
+    super.initState();
+    _authEvents=widget.api.revoked.listen((_) {
+      if(mounted && !_closing) _clear(_Gate.login,'Сессия истекла. Войдите заново.');
+    },onError:(_){
+      if(mounted && !_closing && _gate!=_Gate.login) {
+        _exit(message:'Сессия недоступна. Войдите заново.');
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _idle?.cancel();
+    _authEvents.cancel();
+    _email.dispose();
+    _password.dispose();
+    _code.dispose();
+    super.dispose();
+  }
+
+  void _activity() {
+    _idle?.cancel();
+    if(_gate==_Gate.mfa || _gate==_Gate.home) {
+      _idle=Timer(const Duration(minutes:15),()=>_exit(message:'Сессия закрыта из-за неактивности.'));
+    }
+  }
+
+  void _clear(_Gate gate,String? message) {
+    _epoch++;
+    _idle?.cancel();
+    _email.clear();
+    _password.clear();
+    _code.clear();
+    setState((){
+      _gate=gate; _error=message; _overview=null; _enrollment=null;
+      _factors=[]; _factorId=null; _busy=false;
+    });
+  }
+
+  Future<void> _exit({bool denied=false,String? message}) async {
+    if(_closing || !mounted) return;
+    _closing=true;
+    _clear(denied?_Gate.denied:_Gate.login,message);
+    setState(()=>_busy=true);
+    try { await widget.api.signOut(); }
+    catch (_) { /* no sensitive error details */ }
+    finally {
+      _closing=false;
+      if(mounted) setState(()=>_busy=false);
+    }
+  }
+
+  Future<void> _run(Future<void> Function(int) action) async {
+    if(_busy || _closing) return;
+    final epoch=++_epoch;
+    setState((){_busy=true;_error=null;});
+    try {
+      await action(epoch);
+    } on AccessDenied {
+      if(mounted && epoch==_epoch) await _exit(denied:true);
+    } on SessionExpired {
+      if(mounted && epoch==_epoch) await _exit(message:'Сессия истекла. Войдите заново.');
+    } catch (e) {
+      if(mounted && epoch==_epoch) setState(()=>_error=safeMessage(e));
+    } finally {
+      if(mounted && epoch==_epoch) setState(()=>_busy=false);
+    }
+  }
+
+  Future<void> _login() async {
+    final email=_email.text.trim(), password=_password.text;
+    if(!email.contains('@') || password.isEmpty) {
+      setState(()=>_error='Введите email и пароль.');
+      return;
+    }
+    await _run((epoch) async {
+      _password.clear();
+      final factors=await widget.api.signIn(email,password);
+      if(!mounted || epoch!=_epoch) return;
+      setState((){
+        _gate=_Gate.mfa; _factors=factors; _factorId=factors.firstOrNull?.id;
+        _email.clear();
+      });
+      _activity();
+    });
+  }
+
+  Future<void> _enroll() => _run((epoch) async {
+    final enrollment=await widget.api.enrollTotp();
+    if(!mounted || epoch!=_epoch) return;
+    setState((){_enrollment=enrollment;_factorId=enrollment.id;});
+    _activity();
+  });
+
+  Future<void> _verify() async {
+    final id=_factorId,code=_code.text.trim();
+    if(id==null || !RegExp(r'^\d{6}$').hasMatch(code)) {
+      setState(()=>_error='Введите код из шести цифр.');
+      return;
+    }
+    await _run((epoch) async {
+      _code.clear();
+      await widget.api.verifyTotp(id,code);
+      if(!mounted || epoch!=_epoch) return;
+      // A verified TOTP secret is no longer needed, even if the next
+      // dashboard request fails temporarily.
+      setState((){_enrollment=null;_factors=[MfaFactor(id,'Приложение-аутентификатор')];});
+      // Do not open the dashboard until this AAL2 server call succeeds.
+      final data=await widget.api.overview();
+      if(!mounted || epoch!=_epoch) return;
+      setState((){
+        _overview=data;_gate=_Gate.home;_enrollment=null;_factors=[];_factorId=null;
+      });
+      _activity();
+    });
+  }
+
+  InputDecoration _input(String label,IconData icon)=>InputDecoration(labelText:label,prefixIcon:Icon(icon));
+
+  Widget _gateCard(BuildContext context){
+    final theme=Theme.of(context);
+    return Scaffold(
+      body:SafeArea(child:Center(child:SingleChildScrollView(
+        padding:const EdgeInsets.all(24),
+        child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:440),
+          child:Card(child:Padding(padding:const EdgeInsets.all(28),
+            child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+              Row(children:[
+                Container(padding:const EdgeInsets.all(12),decoration:BoxDecoration(
+                  color:theme.colorScheme.primary,borderRadius:BorderRadius.circular(14)),
+                  child:Icon(Icons.bolt,color:theme.colorScheme.onPrimary)),
+                const SizedBox(width:12),
+                Text('Pingr Admin',style:theme.textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.w800)),
+              ]),
+              const SizedBox(height:24),
+              if(_gate==_Gate.login)...[
+                Text('Вход администратора',style:theme.textTheme.titleLarge),
+                const SizedBox(height:6),
+                const Text('Только подтверждённые аккаунты с разрешением владельца и 2FA.'),
+                const SizedBox(height:24),
+                TextField(key:const Key('admin-email'),controller:_email,
+                  enabled:!_busy,keyboardType:TextInputType.emailAddress,autocorrect:false,
+                  enableSuggestions:false,decoration:_input('Email',Icons.alternate_email)),
+                const SizedBox(height:12),
+                TextField(key:const Key('admin-password'),controller:_password,enabled:!_busy,
+                  obscureText:true,autocorrect:false,enableSuggestions:false,
+                  onSubmitted:(_)=>_login(),decoration:_input('Пароль',Icons.lock_outline)),
+                const SizedBox(height:18),
+                FilledButton(onPressed:_busy?null:_login,child:const Text('Войти')),
+              ],
+              if(_gate==_Gate.mfa)...[
+                Text('Двухфакторная аутентификация',style:theme.textTheme.titleLarge),
+                const SizedBox(height:8),
+                if(_factors.isEmpty && _enrollment==null)...[
+                  const Text('Подключите приложение-аутентификатор (TOTP). Это требуется для входа в административную панель.'),
+                  const SizedBox(height:18),
+                  FilledButton(onPressed:_busy?null:_enroll,child:const Text('Настроить 2FA')),
+                ] else ...[
+                  if(_enrollment!=null)...[
+                    const Text('Добавьте аккаунт вручную в приложение-аутентификатор: имя Pingr Admin, тип TOTP (по времени).'),
+                    const SizedBox(height:8),
+                    SelectableText(_enrollment!.secret,style:theme.textTheme.titleMedium),
+                    const SizedBox(height:8),
+                    const Text('Не отправляйте этот секрет другим. После подтверждения он исчезнет.'),
+                  ] else if(_factors.length>1)
+                    DropdownButtonFormField<String>(value:_factorId,
+                      decoration:const InputDecoration(labelText:'Аутентификатор'),
+                      items:_factors.map((f)=>DropdownMenuItem(value:f.id,child:Text(f.name))).toList(),
+                      onChanged:_busy?null:(v)=>setState(()=>_factorId=v)),
+                  const SizedBox(height:12),
+                  const Text('Откройте аутентификатор и введите актуальный код.'),
+                  const SizedBox(height:12),
+                  TextField(key:const Key('admin-totp'),controller:_code,enabled:!_busy,
+                    maxLength:6,keyboardType:TextInputType.number,
+                    inputFormatters:[FilteringTextInputFormatter.digitsOnly],
+                    obscureText:true,enableSuggestions:false,autocorrect:false,
+                    onSubmitted:(_)=>_verify(),decoration:_input('6-значный код',Icons.pin_outlined)),
+                  FilledButton(onPressed:_busy?null:_verify,child:const Text('Подтвердить')),
+                ],
+                TextButton(onPressed:_busy?null:()=>_exit(),child:const Text('Выйти')),
+              ],
+              if(_gate==_Gate.denied)...[
+                const Icon(Icons.gpp_bad_outlined,size:44),
+                const SizedBox(height:16),
+                Text('Доступ запрещён',style:theme.textTheme.titleLarge),
+                const SizedBox(height:8),
+                const Text('Этот аккаунт не имеет доступа к Pingr Admin. Права выдаёт владелец проекта вне панели.'),
+                const SizedBox(height:16),
+                FilledButton(onPressed:_busy?null:()=>_clear(_Gate.login,null),child:const Text('Другой аккаунт')),
+              ],
+              if(_busy)...[const SizedBox(height:14),const LinearProgressIndicator()],
+              if(_error!=null)...[const SizedBox(height:12),Text(_error!,style:TextStyle(color:theme.colorScheme.error))],
+            ]),
+          )),
+        ),
+      ))),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context)=>MaterialApp(
+    debugShowCheckedModeBanner:false,title:'Pingr Admin',
+    locale:const Locale('ru'),supportedLocales:const [Locale('ru'),Locale('en')],
+    localizationsDelegates:GlobalMaterialLocalizations.delegates,
+    theme:ThemeData(useMaterial3:true,colorScheme:ColorScheme.fromSeed(
+      seedColor:const Color(0xFF3876FF),brightness:Brightness.dark),
+      scaffoldBackgroundColor:const Color(0xFF10131B),
+      inputDecorationTheme:const InputDecorationTheme(border:OutlineInputBorder()),
+      cardTheme:const CardThemeData(margin:EdgeInsets.zero)),
+    home:Listener(
+      onPointerDown:(_)=>_activity(),onPointerSignal:(_)=>_activity(),
+      child:Focus(onKeyEvent:(_,__) {_activity();return KeyEventResult.ignored;},
+        child:_gate==_Gate.home && _overview!=null
+            ? AdminHome(api:widget.api,initial:_overview!,
+                onSignOut:()=>_exit(),
+                onAccessLost:(denied)=>_exit(denied:denied,message:denied?null:'Сессия истекла. Войдите заново.'))
+            :Builder(builder:_gateCard),
+      ),
+    ),
+  );
+}

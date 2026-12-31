@@ -1,0 +1,47 @@
+name: Build Pingr Admin Web
+on:
+  push:
+    branches: [pingr-admin-web]
+    paths:
+      - 'admin/**'
+      - '.github/workflows/admin-web.yml'
+      - 'scripts/version_web.py'
+      - 'scripts/write_build_config.py'
+      - 'scripts/test_version_web.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  admin-web:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.32.8'
+          channel: stable
+          cache: true
+      - name: Resolve admin-only dependencies
+        working-directory: admin
+        run: flutter pub get
+      - name: Verify admin gate, pagination and UI
+        working-directory: admin
+        run: flutter test --reporter expanded
+      - name: Configure public client build values
+        env:
+          PINGR_SUPABASE_URL: ${{ secrets.PINGR_SUPABASE_URL }}
+          PINGR_SUPABASE_PUBLIC_KEY: ${{ secrets.PINGR_SUPABASE_PUBLIC_KEY }}
+        run: python3 scripts/write_build_config.py
+      - name: Build standalone admin for web
+        working-directory: admin
+        run: flutter build web --release --pwa-strategy=none --no-web-resources-cdn --dart-define-from-file="$PINGR_BUILD_CONFIG"
+      - name: Version entrypoints
+        run: |
+          python3 scripts/test_version_web.py
+          python3 scripts/version_web.py admin/build/web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pingr-Admin-Web
+          path: admin/build/web/
+          if-no-files-found: error
+          retention-days: 7
