@@ -92,10 +92,14 @@ class _WalletPageState extends State<WalletPage>
   bool get _hasPending => _wallet?.payments.any((p) =>
       const {'pending', 'creating', 'waiting'}.contains(p.status)) ?? false;
 
+  bool get _needsBalanceSync => _wallet?.balanceNeedsSync ?? false;
+
+  bool get _needsPaymentRefresh => _hasPending || _needsBalanceSync;
+
   void _schedulePayments({bool immediate = false, bool force = false}) {
     final c = _wallet;
     if (c == null || !_sameAccount(c) || _paymentPaused ||
-        (!_hasPending && !force) || _paymentChecking || c.loading) {
+        (!_needsPaymentRefresh && !force) || _paymentChecking || c.loading) {
       _paymentTimer?.cancel();
       return;
     }
@@ -112,7 +116,7 @@ class _WalletPageState extends State<WalletPage>
       _schedulePayments(force: force);
       return;
     }
-    if (!_hasPending && !force) return;
+    if (!_needsPaymentRefresh && !force) return;
     _paymentChecking = true;
     try {
       await c.refreshPaymentState();
@@ -237,9 +241,14 @@ class _WalletPageState extends State<WalletPage>
                     dense: true,
                     leading: const Icon(Icons.receipt_long_outlined),
                     title: Text('Заказ №${c.payments.first.id}: ${c.payments.first.label}'),
-                    subtitle: Text('Баланс: ${c.wallet.stars} кубков'
-                        '${_hasPending ? ' · Обновляется автоматически' : ''}'),
+                    subtitle: Text(c.purchasedBalanceText +
+                        (_needsPaymentRefresh || c.loading ? ' · Обновляется автоматически' : '')),
                     onTap: () => _tabs.animateTo(5),
+                  ),
+                if (c?.balanceError != null)
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Text(c!.balanceError!, textAlign: TextAlign.center),
                   ),
                 if (_error != null)
                   Padding(
@@ -310,6 +319,7 @@ class _BalanceTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final known = wallet?.hasBalance == true;
     final w = wallet?.wallet ?? Wallet.empty;
     final scheme = Theme.of(context).colorScheme;
     return RefreshIndicator(
@@ -320,20 +330,20 @@ class _BalanceTab extends StatelessWidget {
           _CurrencyCard(
             icon: CupertinoIcons.star_fill,
             color: const Color(0xFFD9A62E),
-            title: 'Кубки',
-            value: w.stars,
+            title: 'Покупные кубки',
+            value: known ? w.stars : null,
             subtitle: 'Покупаются за рубли, тратятся на подарки и премиум',
           ),
           const SizedBox(height: 12),
           _CurrencyCard(
             icon: CupertinoIcons.circle_grid_hex_fill,
             color: const Color(0xFF4C8BF5),
-            title: 'Кубки',
-            value: w.coins,
+            title: 'Кубки за активность',
+            value: known ? w.coins : null,
             subtitle: 'Начисляются за активность: пинги и streak',
           ),
           const SizedBox(height: 20),
-          Card(
+          if (known) Card(
             child: ListTile(
               leading: Icon(
                 w.premium
@@ -349,6 +359,12 @@ class _BalanceTab extends StatelessWidget {
               ),
             ),
           ),
+          if (!known || wallet?.balanceError != null || wallet?.loading == true)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(wallet?.purchasedBalanceText ?? 'Баланс загружается…',
+                  textAlign: TextAlign.center),
+            ),
           if (busy) const Padding(
             padding: EdgeInsets.only(top: 20),
             child: Center(child: CupertinoActivityIndicator()),
@@ -363,7 +379,7 @@ class _CurrencyCard extends StatelessWidget {
   final IconData icon;
   final Color color;
   final String title;
-  final int value;
+  final int? value;
   final String subtitle;
 
   const _CurrencyCard({
@@ -397,7 +413,7 @@ class _CurrencyCard extends StatelessWidget {
           ),
           const SizedBox(width: 12),
           Text(
-            '$value',
+            value == null ? '—' : '$value',
             style: Theme.of(context).textTheme.headlineSmall?.copyWith(
               fontWeight: FontWeight.w700,
             ),

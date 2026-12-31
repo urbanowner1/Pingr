@@ -96,11 +96,12 @@ class _WebCheckoutState extends State<WebCheckout> {
           requireAccount();
           final balance = await store.featureRpc('wallet');
           requireAccount();
-          if (balance is! Map || balance['stars'] is! int) {
+          if (balance is! Map) {
             throw const FormatException('Не удалось получить баланс');
           }
+          final verified = Wallet.from(balance);
           final payment = rows.where((row) => row.id == id).firstOrNull;
-          return (balance: balance['stars'] as int, payment: payment);
+          return (balance: verified.stars, payment: payment);
         },
       ),
     );

@@ -18,6 +18,17 @@ class WalletController extends ChangeNotifier {
   }
 
   Wallet wallet = Wallet.empty;
+  bool hasBalance = false;
+  String? balanceError;
+
+  bool get balanceNeedsSync => !hasBalance || balanceError != null;
+  String get purchasedBalanceText {
+    if (!hasBalance) {
+      return balanceError == null ? 'Баланс загружается…' : 'Баланс недоступен';
+    }
+    final label = loading || balanceError != null ? 'Последний баланс' : 'Баланс';
+    return '$label: ${wallet.stars} кубков';
+  }
   List<WalletEntry> history = const [];
   List<CubePayment> payments = const [];
   List<StarPack> packs = const [];
@@ -38,6 +49,8 @@ class WalletController extends ChangeNotifier {
     loading = false;
     shopError = null;
     wallet = Wallet.empty;
+    hasBalance = false;
+    balanceError = null;
     history = const [];
     payments = const [];
     packs = const [];
@@ -77,7 +90,9 @@ class WalletController extends ChangeNotifier {
         apply(rows);
       } catch (e) {
         if (_disposed || version != _refreshVersion) return;
-        if (rpc == 'shop') {
+        if (rpc == 'wallet') {
+          balanceError = 'Не удалось получить баланс. Повторяем автоматически.';
+        } else if (rpc == 'shop') {
           shopError = 'Не удалось загрузить товары';
         } else {
           error ??= '$e';
@@ -86,12 +101,26 @@ class WalletController extends ChangeNotifier {
       if (!_disposed && version == _refreshVersion) notifyListeners();
     }
 
+    Future<void> loadPaymentSummary() async {
+      // Read payment status before the wallet: once a payment is reported as
+      // succeeded, a later wallet read sees the same committed credit.
+      await load('payments', (rows) => payments = _list(rows)
+          .map(CubePayment.parse).whereType<CubePayment>().toList(),
+          args: {'p_limit': 50});
+      if (_disposed || version != _refreshVersion) return;
+      await load('wallet', (rows) {
+        final next = Wallet.from(_map(rows));
+        wallet = next;
+        hasBalance = true;
+        balanceError = null;
+      });
+    }
+
     await Future.wait([
-      load('wallet', (rows) => wallet = Wallet.from(_map(rows))),
+      loadPaymentSummary(),
       load('wallet_history',
           (rows) => history = _list(rows).map((e) => WalletEntry.from(_map(e))).toList(),
           args: {'p_limit': 50}),
-      load('payments', (rows) => payments = _list(rows).map(CubePayment.parse).whereType<CubePayment>().toList(), args: {'p_limit': 50}),
       load('star_packs',
           (rows) => packs = _list(rows).map((e) => StarPack.from(_map(e))).toList()),
       load('shop',
@@ -129,19 +158,35 @@ class WalletController extends ChangeNotifier {
     Future<({int balance, List<CubePayment> payments})> read() async {
       final rows = await cloud.cubePayments(actor);
       ensureAccount();
-      final balance = await cloud.featureRpc('wallet');
-      ensureAccount();
-      if (balance is! Map || balance['stars'] is! int) {
-        throw const FormatException('Не удалось получить баланс');
+      final Wallet next;
+      try {
+        next = Wallet.from(_map(await cloud.featureRpc('wallet')));
+      } catch (_) {
+        ensureAccount();
+        payments = rows;
+        balanceError = 'Не удалось получить баланс. Повторяем автоматически.';
+        notifyListeners();
+        rethrow;
       }
-      final movements = await cloud.featureRpc('wallet_history', {'p_limit': 50});
       ensureAccount();
-      if (movements is! List) throw const FormatException('Не удалось получить историю');
-      wallet = Wallet.from(balance);
-      history = movements.map((e) => WalletEntry.from(_map(e))).toList();
+      wallet = next;
+      hasBalance = true;
+      balanceError = null;
       payments = rows;
       notifyListeners();
-      return (balance: wallet.stars, payments: rows);
+      try {
+        final movements = await cloud.featureRpc('wallet_history', {'p_limit': 50});
+        ensureAccount();
+        if (movements is List) {
+          history = movements.map((e) => WalletEntry.from(_map(e))).toList();
+          notifyListeners();
+        }
+      } catch (_) {
+        ensureAccount();
+        // Keep the freshly verified wallet and payment status if this
+        // independent ledger read fails.
+      }
+      return (balance: next.stars, payments: rows);
     }
     final task = read();
     _paymentRead = task;

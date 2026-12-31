@@ -91,7 +91,11 @@ jobs:
           PINGR_SUPABASE_PUBLIC_KEY: ${{ secrets.PINGR_SUPABASE_PUBLIC_KEY }}
         run: python3 scripts/write_build_config.py
       - name: Build Web
-        run: flutter build web --release --dart-define-from-file="$PINGR_BUILD_CONFIG"
+        run: flutter build web --release --pwa-strategy=none --dart-define-from-file="$PINGR_BUILD_CONFIG"
+      - name: Version web entrypoints and retire legacy service worker
+        run: |
+          python3 scripts/test_version_web.py
+          python3 scripts/version_web.py build/web
       - uses: actions/upload-artifact@v4
         with:
           name: Pingr-Web

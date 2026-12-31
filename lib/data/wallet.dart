@@ -12,6 +12,15 @@ bool _asBool(Object? v) => v == true || v == 1 || v == 'true';
 DateTime? _asDate(Object? v) =>
     v is String && v.isNotEmpty ? DateTime.tryParse(v)?.toLocal() : null;
 
+int _walletAmount(Object? value) {
+  final n = value is int ? value : value is num && value.isFinite && value == value.roundToDouble()
+      ? value.toInt() : value is String ? int.tryParse(value) : null;
+  if (n == null || n < 0) {
+    throw const FormatException('Не удалось получить баланс');
+  }
+  return n;
+}
+
 /// Баланс пользователя: две валюты и премиум-подписка.
 class Wallet {
   final int coins;
@@ -28,9 +37,10 @@ class Wallet {
     this.updatedAt,
   });
 
+  // A missing/unavailable balance is not the same as an actual zero.
   Wallet.from(Map data)
-    : coins = _asInt(data['coins']),
-      stars = _asInt(data['stars']),
+    : coins = _walletAmount(data['coins']),
+      stars = _walletAmount(data['stars']),
       premium = _asBool(data['premium']),
       premiumUntil = _asDate(data['premium_until']),
       updatedAt = _asDate(data['updated_at']);

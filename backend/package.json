@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node test/security.mjs && node test/bot_contract.mjs && node --test test/platega.mjs"
+    "test": "node test/security.mjs && node test/bot_contract.mjs && node --test test/platega.mjs && node --test test/wallet_read.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.6.1"
