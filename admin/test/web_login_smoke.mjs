@@ -67,9 +67,9 @@ try{
       if(new URL(response.url()).pathname.endsWith('/Inter.ttf')&&response.ok())fontLoaded=true;
     });
     await page.goto(origin+'/',{waitUntil:'load',timeout:30000});
-    await page.waitForFunction(()=>!document.getElementById('loading')&&document.querySelector('flutter-view, flt-glass-pane')!==null,
-        null,{timeout:60000});
-    await page.waitForTimeout(900);
+    // Do not call waitForFunction/eval: strict CSP correctly forbids that.
+    // Wait for the local renderer, then verify the screenshot itself.
+    await page.waitForTimeout(6500);
     const desktop=viewport.width>900;
     const dest=join(preview,desktop?'login-desktop.png':'login-mobile.png');
     await page.screenshot({path:dest});
