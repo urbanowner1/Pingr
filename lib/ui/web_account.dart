@@ -5,6 +5,7 @@ import '../web_runtime_stub.dart' if (dart.library.html) '../web_runtime.dart';
 import '../data/cloud_store.dart';
 import '../data/session.dart';
 import 'wallet.dart';
+import 'profile_badge.dart';
 import 'support_contacts.dart';
 
 class WebAccount extends StatefulWidget {
@@ -68,8 +69,8 @@ class _WebAccountState extends State<WebAccount> {
             shrinkWrap: true,
             padding: const EdgeInsets.all(24),
             children: [
-              Text(user?.displayName ?? 'Pingr', style: Theme.of(context).textTheme.headlineSmall),
-              if (user != null) Text('@${user.username}'),
+              if (user != null) ProfileIdentityCard(user: user)
+              else Text('Pingr', style: Theme.of(context).textTheme.headlineSmall),
               const SizedBox(height: 16),
                 FilledButton(onPressed: _busy ? null : () => _download('android'), child: const Text('Скачать APK для Android ARM64')),
                 OutlinedButton(onPressed: _busy ? null : () => _download('windows'), child: const Text('Скачать для Windows')),

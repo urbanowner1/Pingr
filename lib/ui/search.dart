@@ -139,7 +139,7 @@ class _SearchPaneState extends State<SearchPane> {
         if (target.chat != null && target.chat!.isSelf == false)
           PublicProfileBadge(target.chat!.peerId)
         else if (target.user != null && !recent)
-          ProfileBadgeMark(target.user!.badge),
+          ProfileIdentityMark(target.user!.identity),
         if (target.isBot) const BotBadge(),
       ],
     ),

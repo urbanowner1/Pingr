@@ -29,7 +29,7 @@ Future<void> accounts(BuildContext context) async {
             ListTile(
               leading: Avatar(user: u),
               title: NameWithBadge(name: u.displayName,
-                  badge: u.id == s.active?.id ? PublicProfileBadge(u.id) : ProfileBadgeMark(u.badge)),
+                  badge: u.id == s.active?.id ? PublicProfileBadge(u.id) : ProfileIdentityMark(u.identity)),
               subtitle: Text('@${u.username}'),
               trailing: u.id == s.active?.id
                   ? const Icon(CupertinoIcons.checkmark)

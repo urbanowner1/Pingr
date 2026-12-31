@@ -2,25 +2,28 @@ import 'dart:async';
 import 'models.dart';
 
 /// Badges are server assertions, not profile fields or saved client preferences.
-Map<int, ProfileBadge> parseProfileBadges(List<int> requested, Object? result) {
-  final ids = requested.toSet(), badges = <int, ProfileBadge>{};
+Map<int, ProfileIdentity> parseProfileIdentities(List<int> requested, Object? result) {
+  final ids = requested.toSet(), badges = <int, ProfileIdentity>{};
   if (result is! List || result.length > ids.length) return badges;
   for (final row in result) {
     if (row is! Map) continue;
     final id = row['user_id'];
     if (id is! int || !ids.contains(id)) continue;
     if (badges.containsKey(id)) {
-      badges[id] = ProfileBadge.none;
+      badges[id] = emptyProfileIdentity;
       continue;
     }
-    badges[id] = parseProfileBadge(row['badge']);
+    badges[id] = parseProfileIdentity(row);
   }
   return badges;
 }
 
+Map<int, ProfileBadge> parseProfileBadges(List<int> requested, Object? result) =>
+    parseProfileIdentities(requested, result).map((id, status) => MapEntry(id, status.badge));
+
 class _Watch {
-  ProfileBadge value = ProfileBadge.none;
-  final listeners = <void Function(ProfileBadge)>{};
+  ProfileIdentity value = emptyProfileIdentity;
+  final listeners = <void Function(ProfileIdentity)>{};
 }
 
 /// Only mounted identities are queried. One batch per 100 distinct ids across
@@ -38,7 +41,7 @@ class ProfileBadgeDirectory {
   Timer? _timer;
   bool _scheduled = false, _loading = false;
 
-  ProfileBadge watch(int id, void Function(ProfileBadge) listener) {
+  ProfileIdentity watch(int id, void Function(ProfileIdentity) listener) {
     final entry = _watched.putIfAbsent(id, _Watch.new);
     entry.listeners.add(listener);
     if (entry.listeners.length == 1) {
@@ -52,7 +55,7 @@ class ProfileBadgeDirectory {
     return entry.value;
   }
 
-  void release(int id, void Function(ProfileBadge) listener) {
+  void release(int id, void Function(ProfileIdentity) listener) {
     final entry = _watched[id];
     if (entry == null ||
         !entry.listeners.remove(listener) ||
@@ -77,16 +80,16 @@ class ProfileBadgeDirectory {
           final ids = _pending.take(100).toList();
           _pending.removeAll(ids);
           final entries = {for (final id in ids) id: _watched[id]};
-          var badges = <int, ProfileBadge>{};
+          var badges = <int, ProfileIdentity>{};
           try {
-            badges = parseProfileBadges(ids, await load(ids));
+            badges = parseProfileIdentities(ids, await load(ids));
           } catch (_) {
             // Unavailable/older server: do not infer identity or block chats.
           }
           for (final id in ids) {
             final entry = entries[id];
             if (entry != null && identical(_watched[id], entry)) {
-              final next = badges[id] ?? ProfileBadge.none;
+              final next = badges[id] ?? emptyProfileIdentity;
               if (entry.value != next) {
                 entry.value = next;
                 for (final notify in entry.listeners.toList()) {

@@ -2,9 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../data/models.dart';
-import '../data/cloud_store.dart';
 import '../data/session.dart';
-import 'shared.dart';
 import 'profile_badge.dart';
 import 'wallet.dart';
 
@@ -14,40 +12,25 @@ Future<void> showPingrProfile(
   Future<void> Function()? onChat,
 }) async {
   final session = Scope.of(context);
-  // Recents intentionally contain no badge. Match the current, authorized
-  // directory record by immutable ID as well as username before displaying one.
-  final store = session.store, viewer = session.active?.id;
-  Future<ProfileBadge> currentBadge() async {
-    if (store is! CloudStore || viewer == null || viewer != store.actor) return ProfileBadge.none;
-    try {
-      final rows = await store.findUsers(user.username);
-      if (!identical(session.store, store) || viewer != session.active?.id || viewer != store.actor) {
-        return ProfileBadge.none;
-      }
-      return rows.where((u) => u.id == user.id && u.username.toLowerCase() == user.username.toLowerCase())
-          .firstOrNull?.badge ?? ProfileBadge.none;
-    } catch (_) {
-      return ProfileBadge.none;
-    }
-  }
-  final badge = currentBadge();
+  final identity = freshProfileIdentity(session, user);
   final canGift = session.active?.id != user.id && session.store.isCloud && !user.isBot;
   final choice = await showModalBottomSheet<String>(
     context: context,
     showDragHandle: true,
+    isScrollControlled: true,
     builder: (sheet) => SafeArea(
       minimum: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-      child: Column(
+      child: SingleChildScrollView(
+        child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Center(child: Avatar(user: user, size: 72)),
-          const SizedBox(height: 12),
-          NameWithBadge(name: user.displayName, center: true,
-              badge: FutureBuilder<ProfileBadge>(
-                future: badge, initialData: user.badge,
-                builder: (_, state) => ProfileBadgeMark(state.data ?? ProfileBadge.none),
-              ), style: Theme.of(sheet).textTheme.titleLarge),
+          FutureBuilder<ProfileIdentity>(
+            future: identity,
+            builder: (_, state) => ProfileIdentityCard(
+              user: user, identity: state.data ?? emptyProfileIdentity,
+            ),
+          ),
           Center(
             child: TextButton.icon(
               onPressed: () async {
@@ -72,6 +55,7 @@ Future<void> showPingrProfile(
               label: const Text('Подарить'),
             ),
         ],
+        ),
       ),
     ),
   );

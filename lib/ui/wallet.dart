@@ -9,6 +9,7 @@ import '../data/wallet.dart';
 import '../data/wallet_controller.dart';
 import '../data/cloud_store.dart';
 import 'shared.dart';
+import 'profile_badge.dart';
 import 'web_checkout.dart';
 import 'user_profile.dart';
 import '../data/models.dart';
@@ -231,10 +232,9 @@ class _WalletPageState extends State<WalletPage>
           : Column(
               children: [
                 if (user != null)
-                  ListTile(
-                    leading: Avatar(user: user),
-                    title: Text(user.displayName),
-                    subtitle: Text('@${user.username}'),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+                    child: ProfileIdentityCard(user: user, compact: true),
                   ),
                 if (widget.webAccount && c != null && c.payments.isNotEmpty)
                   ListTile(
