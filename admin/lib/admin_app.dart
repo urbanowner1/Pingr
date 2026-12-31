@@ -6,7 +6,7 @@ import 'admin_api.dart';
 import 'admin_home.dart';
 import 'admin_theme.dart';
 
-enum _Gate { login, mfa, denied, home }
+enum _Gate { restoring, login, mfa, denied, home }
 
 class AdminApp extends StatefulWidget {
   final AdminApi api;
@@ -14,7 +14,7 @@ class AdminApp extends StatefulWidget {
   @override
   State<AdminApp> createState()=>_AdminAppState();
 }
-class _AdminAppState extends State<AdminApp> {
+class _AdminAppState extends State<AdminApp> with WidgetsBindingObserver {
   final _email=TextEditingController(), _password=TextEditingController(), _code=TextEditingController();
   final _navigatorKey=GlobalKey<NavigatorState>();
   _Gate _gate=_Gate.login;
@@ -30,18 +30,63 @@ class _AdminAppState extends State<AdminApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    HardwareKeyboard.instance.addHandler(_keyboardActivity);
     _authEvents=widget.api.revoked.listen((_) {
-      if(mounted && !_closing) _clear(_Gate.login,'Сессия истекла. Войдите заново.');
+      if(mounted && !_closing) _exit(message:'Сессия истекла. Войдите заново.');
     },onError:(_){
-      if(mounted && !_closing && _gate!=_Gate.login) {
+      // A restore failure is handled by its own awaited operation.
+      if(mounted && !_closing && (_gate==_Gate.home || _gate==_Gate.mfa)) {
         _exit(message:'Сессия недоступна. Войдите заново.');
       }
     });
+    if(widget.api is TabRestorableAdminApi) {
+      _gate=_Gate.restoring;
+      _restore();
+    }
+  }
+
+  TabRestorableAdminApi? get _tabApi=>widget.api is TabRestorableAdminApi
+      ?widget.api as TabRestorableAdminApi:null;
+
+  Future<void> _restore() async {
+    await _run((epoch) async {
+      final data=await _tabApi!.restoreTab();
+      if(!mounted || epoch!=_epoch) return;
+      if(data==null) {
+        setState(()=>_gate=_Gate.login);
+        return;
+      }
+      final remaining=_tabApi!.tabRemaining;
+      if(remaining==null || remaining<=Duration.zero) throw const SessionExpired();
+      setState((){_overview=data;_gate=_Gate.home;});
+      // An F5 by itself does not extend the saved idle/absolute deadline.
+      _scheduleDeadline();
+    });
+    if(mounted && _gate==_Gate.restoring && !_closing) {
+      await _exit(message:'Не удалось восстановить сессию. Войдите заново.');
+    }
+  }
+
+  bool _keyboardActivity(KeyEvent event) {
+    if(event is KeyDownEvent || event is KeyRepeatEvent) _activity();
+    return false;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if(state==AppLifecycleState.resumed && _gate==_Gate.home && _tabApi!=null) {
+      // Browser background timers may be throttled; check the absolute
+      // wall-clock deadline on resume without treating focus as activity.
+      _scheduleDeadline();
+    }
   }
 
   @override
   void dispose() {
     _idle?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    HardwareKeyboard.instance.removeHandler(_keyboardActivity);
     _authEvents.cancel();
     _email.dispose();
     _password.dispose();
@@ -49,11 +94,26 @@ class _AdminAppState extends State<AdminApp> {
     super.dispose();
   }
 
-  void _activity() {
+  void _scheduleDeadline() {
     _idle?.cancel();
-    if(_gate==_Gate.mfa || _gate==_Gate.home) {
-      _idle=Timer(const Duration(minutes:15),()=>_exit(message:'Сессия закрыта из-за неактивности.'));
+    if(_gate!=_Gate.mfa && _gate!=_Gate.home) return;
+    final remaining=_gate==_Gate.home && _tabApi!=null
+        ?_tabApi!.tabRemaining??Duration.zero
+        :const Duration(minutes:15);
+    if(remaining<=Duration.zero) {
+      _exit(message:'Сессия истекла. Войдите заново.');
+    } else {
+      _idle=Timer(remaining,()=>_exit(message:'Сессия закрыта по истечении времени.'));
     }
+  }
+
+  void _activity() {
+    if(_closing || (_gate!=_Gate.home && _gate!=_Gate.mfa)) return;
+    if(_gate==_Gate.home && _tabApi!=null && !_tabApi!.touchTab()) {
+      _exit(message:'Сессия истекла. Войдите заново.');
+      return;
+    }
+    _scheduleDeadline();
   }
 
   void _clear(_Gate gate,String? message) {
@@ -142,6 +202,9 @@ class _AdminAppState extends State<AdminApp> {
       // Do not open the dashboard until this AAL2 server call succeeds.
       final data=await widget.api.overview();
       if(!mounted || epoch!=_epoch) return;
+      // Only a completed MFA ceremony and successful server gate may
+      // create a renewable tab-scoped session record.
+      _tabApi?.rememberVerifiedTab();
       setState((){
         _overview=data;_gate=_Gate.home;_enrollment=null;_factors=[];_factorId=null;
       });
@@ -186,6 +249,11 @@ class _AdminAppState extends State<AdminApp> {
               Text('ПАНЕЛЬ УПРАВЛЕНИЯ',style:theme.textTheme.labelSmall?.copyWith(
                 color:theme.colorScheme.secondary,letterSpacing:1.2)),
               const SizedBox(height:18),
+              if(_gate==_Gate.restoring)...[
+                Text('Проверяем сессию',style:theme.textTheme.titleLarge),
+                const SizedBox(height:8),
+                const Text('Проверяем разрешение и двухфакторную защиту на сервере.'),
+              ],
               if(_gate==_Gate.login)...[
                 Text('Вход администратора',style:theme.textTheme.titleLarge),
                 const SizedBox(height:6),
@@ -269,15 +337,15 @@ class _AdminAppState extends State<AdminApp> {
     locale:const Locale('ru'),supportedLocales:const [Locale('ru'),Locale('en')],
     localizationsDelegates:GlobalMaterialLocalizations.delegates,
     theme:pingrAdminTheme(),
-    home:Listener(
+    // Include dialogs and audit/action screens in interaction tracking.
+    builder:(context,child)=>Listener(
       onPointerDown:(_)=>_activity(),onPointerSignal:(_)=>_activity(),
-      child:Focus(onKeyEvent:(_,__) {_activity();return KeyEventResult.ignored;},
-        child:_gate==_Gate.home && _overview!=null
-            ? AdminHome(api:widget.api,initial:_overview!,
-                onSignOut:()=>_exit(),
-                onAccessLost:(denied)=>_exit(denied:denied,message:denied?null:'Сессия истекла. Войдите заново.'))
-            :Builder(builder:_gateCard),
-      ),
+      child:child??const SizedBox.shrink(),
     ),
+    home:_gate==_Gate.home && _overview!=null
+        ? AdminHome(api:widget.api,initial:_overview!,
+            onSignOut:()=>_exit(),
+            onAccessLost:(denied)=>_exit(denied:denied,message:denied?null:'Сессия истекла. Войдите заново.'))
+        :Builder(builder:_gateCard),
   );
 }

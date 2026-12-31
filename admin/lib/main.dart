@@ -4,6 +4,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'admin_app.dart';
 import 'admin_theme.dart';
 import 'supabase_admin_api.dart';
+import 'tab_session.dart';
+import 'tab_storage_stub.dart' if (dart.library.html) 'tab_storage_web.dart';
 
 /// PKCE is unused for password/TOTP auth; never persist its scratch data.
 class DiscardAuthStorage extends GotrueAsyncStorage {
@@ -38,10 +40,13 @@ Future<void> main() async {
         localStorage:const EmptyLocalStorage(),
         pkceAsyncStorage:DiscardAuthStorage(),
         detectSessionInUri:false,
-        autoRefreshToken:true,
+        // The pinned SDK uses same-origin auth broadcasts. Start refresh only
+        // for this tab's explicitly authorized session, never on a broadcast.
+        autoRefreshToken:false,
       ),
     );
-    runApp(AdminApp(api:SupabaseAdminApi(Supabase.instance.client)));
+    runApp(AdminApp(api:SupabaseAdminApi(Supabase.instance.client,
+      tabSession:TabSessionState(BrowserTabStorage()))));
   } catch (_) {
     runApp(MaterialApp(theme:pingrAdminTheme(),home:const Scaffold(body:Center(
       child:Text('Не удалось запустить Pingr Admin. Обновите страницу.'),

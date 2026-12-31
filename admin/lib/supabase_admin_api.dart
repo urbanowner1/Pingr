@@ -1,5 +1,6 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'admin_api.dart';
+import 'tab_session.dart';
 
 /// Only known, non-sensitive diagnosis codes are translated. Never display
 /// AuthException.message, raw responses, JWTs, TOTP secrets or account data.
@@ -57,23 +58,114 @@ Future<AuthMFAEnrollResponse> enrollPingrTotp(GoTrueClient auth) =>
 
 /// No service-role key, custom claims or client-side admin permissions.
 /// The database enforces both its own allowlist and AAL2 for every data RPC.
-class SupabaseAdminApi implements AdminApi {
+class SupabaseAdminApi implements AdminApi,TabRestorableAdminApi {
   final SupabaseClient client;
-  SupabaseAdminApi(this.client);
+  final TabSessionState? tabSession;
+  bool _foreignSession=false;
+  bool _ownAttempt=false;
+  SupabaseAdminApi(this.client,{this.tabSession});
 
   @override
   Stream<void> get revoked => client.auth.onAuthStateChange
-      .where((event) => event.event == AuthChangeEvent.signedOut)
+      .where((state) {
+        // GoTrue 2.13.0 broadcasts state within the same browser origin.
+        // Another tab's login/token cannot authorize or persist this tab.
+        if(state.fromBroadcast) {
+          final own=_ownAttempt || (tabSession?.isOpen??false);
+          _foreignSession=true;_ownAttempt=false;
+          tabSession?.clear();
+          client.auth.stopAutoRefresh();
+          return own;
+        }
+        if(state.event==AuthChangeEvent.signedOut) {
+          _foreignSession=false;_ownAttempt=false;
+          tabSession?.clear();
+          client.auth.stopAutoRefresh();
+          return true;
+        }
+        if(state.event==AuthChangeEvent.tokenRefreshed &&
+            !_foreignSession && (tabSession?.isOpen??false)) {
+          if(!tabSession!.rotate(state.session?.refreshToken)) {
+            client.auth.stopAutoRefresh();
+            return true;
+          }
+        }
+        return false;
+      })
       .map<void>((_) {});
 
-  Future<Object?> _rpc(String name, [Json? params]) async {
-    if (client.auth.currentSession == null) throw const SessionExpired();
+  void _requireSession() {
+    if(!_ownAttempt || _foreignSession || client.auth.currentSession==null ||
+        (tabSession?.remaining!=null && tabSession!.remaining!<=Duration.zero)) {
+      throw const SessionExpired();
+    }
+  }
+
+  @override
+  Duration? get tabRemaining=>tabSession?.remaining;
+
+  @override
+  bool touchTab()=>tabSession?.touch()??true;
+
+  @override
+  void rememberVerifiedTab() {
+    _requireSession();
+    if(tabSession==null) return;
+    final token=client.auth.currentSession?.refreshToken;
+    if(token==null || !tabSession!.open(token)) throw const SessionExpired();
+    // Refresh on demand via the SDK's AuthHttpClient. No idle tab's token
+    // refresh timer is started, and no broadcast can refresh this tab.
+  }
+
+  @override
+  Future<Overview?> restoreTab() async {
+    final prior=tabSession?.takeSaved();
+    if(prior==null) return null;
+    _foreignSession=false;_ownAttempt=true;
     try {
-      return await client.rpc(name, params: params);
+      // Always exchange the stored refresh token over Auth HTTPS before
+      // any data is displayed. The server still enforces AAL2, live
+      // session, confirmed email and the database-owned allowlist.
+      final result=await client.auth.setSession(prior.refreshToken);
+      if(result.session==null || result.user?.emailConfirmedAt==null) {
+        throw const SessionExpired();
+      }
+      _requireSession();
+      final data=await overview();
+      _requireSession();
+      final token=client.auth.currentSession?.refreshToken;
+      if(token==null || !tabSession!.open(token,previous:prior)) {
+        throw const SessionExpired();
+      }
+      return data;
+    } on AccessDenied {
+      rethrow;
+    } on SessionExpired {
+      rethrow;
+    } catch(_) {
+      throw const SessionExpired();
+    }
+  }
+
+  Future<Object?> _rpc(String name, [Json? params]) async {
+    _requireSession();
+    try {
+      final result=await client.rpc(name, params: params);
+      _requireSession();
+      return result;
     } on PostgrestException catch (e) {
       if(e.code=='42501') throw const AccessDenied();
       if(e.code=='PGRST301' || e.code=='PGRST302' || e.code=='401') throw const SessionExpired();
       throw const AdminFailure('Не удалось получить данные. Повторите попытку.');
+    } on SessionExpired {
+      rethrow;
+    } on AuthSessionMissingException {
+      throw const SessionExpired();
+    } on AuthException catch(e) {
+      if(const ['session_not_found','session_expired','refresh_token_not_found',
+        'refresh_token_already_used','bad_jwt','no_authorization','insufficient_aal'].contains(e.code)
+        || e.statusCode=='401' || e.statusCode=='403') throw const SessionExpired();
+      throw const AdminFailure('Не удалось подтвердить сессию. Проверьте соединение.');
     } catch (_) {
       throw const AdminFailure('Не удалось получить данные. Проверьте соединение.');
     }
@@ -81,6 +173,8 @@ class SupabaseAdminApi implements AdminApi {
 
   @override
   Future<List<MfaFactor>> signIn(String email, String password) async {
+    tabSession?.clear();
+    _foreignSession=false;_ownAttempt=true;
     try {
       final result = await client.auth.signInWithPassword(email:email,password:password);
       if(result.session==null || result.user?.emailConfirmedAt==null) {
@@ -90,6 +184,7 @@ class SupabaseAdminApi implements AdminApi {
         throw const AccessDenied();
       }
       final list = await client.auth.mfa.listFactors();
+      _requireSession();
       return List.unmodifiable(list.totp.map((factor)=>MfaFactor(
         factor.id, factor.friendlyName ?? 'Приложение-аутентификатор',
       )));
@@ -168,9 +263,10 @@ class SupabaseAdminApi implements AdminApi {
 
   @override
   Future<AdminActionResult> applyAction(AdminActionRequest request) async {
-    if(client.auth.currentSession==null) throw const SessionExpired();
+    _requireSession();
     try {
       final result=await client.rpc('pingr_admin_apply_action',params:request.params);
+      _requireSession();
       return AdminActionResult.fromJson(object(result),request);
     } on PostgrestException catch(e) {
       if(e.code=='42501') throw const AccessDenied();
@@ -180,6 +276,8 @@ class SupabaseAdminApi implements AdminApi {
       // Unknown HTTP/RPC outcomes are not assumed to be failures: the
       // transaction might already be committed. Keep the same request ID.
       throw const AdminActionUncertain();
+    } on SessionExpired {
+      rethrow;
     } catch(_) {
       throw const AdminActionUncertain();
     }
@@ -187,6 +285,13 @@ class SupabaseAdminApi implements AdminApi {
 
   @override
   Future<void> signOut() async {
+    // Clear the tab before any network call, even when offline.
+    tabSession?.clear();
+    client.auth.stopAutoRefresh();
+    _ownAttempt=false;
+    // The pinned SDK can replace its current session from another tab.
+    // Never revoke that other tab's session while closing this interface.
+    if(_foreignSession) return;
     await client.auth.signOut(scope:SignOutScope.local);
   }
 }

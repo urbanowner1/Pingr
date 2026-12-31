@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pingr_admin/admin_app.dart';
 import 'package:pingr_admin/admin_api.dart';
+import 'package:pingr_admin/tab_session.dart';
+import 'tab_session_test.dart' show MemoryTabStorage;
 
 const overview=Overview(users:2,wallets:1,stars:1,coins:17,payments:3,confirmed:1,
   pending:2,review:0,confirmedRub:1,ledgerEntries:1);
@@ -91,6 +94,33 @@ class FakeApi implements AdminApi {
   }
   @override
   Future<void> signOut() async{signouts++;verified=false;}
+}
+class FakeTabApi extends FakeApi implements TabRestorableAdminApi {
+  final TabSessionState tab;
+  Completer<void>? gateDelay;
+  bool expiredOnServer=false;
+  int restoreCalls=0;
+  FakeTabApi(this.tab);
+  @override Duration? get tabRemaining=>tab.remaining;
+  @override bool touchTab()=>tab.touch();
+  @override void rememberVerifiedTab(){
+    expect(verified,isTrue);
+    expect(gateCalls,greaterThan(0));
+    expect(tab.open('synthetic-fresh-token'),isTrue);
+  }
+  @override Future<Overview?> restoreTab() async {
+    final prior=tab.takeSaved();
+    if(prior==null) return null;
+    restoreCalls++;
+    final delay=gateDelay;
+    if(delay!=null) await delay.future;
+    if(expiredOnServer) throw const SessionExpired();
+    verified=true;
+    final data=await overview();
+    if(!tab.open('synthetic-rotated-token',previous:prior)) throw const SessionExpired();
+    return data;
+  }
+  @override Future<void> signOut() async {tab.clear();await super.signOut();}
 }
 Future<void> tapText(WidgetTester t,String label) async {
   final finder=find.text(label);
@@ -279,5 +309,67 @@ void main(){
     expect(api.signouts,1);
     expect(api.walletStars,1);
     await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Fresh MFA writes tab state only after gate; restart validates server before home and logout clears', (t) async {
+    final store=MemoryTabStorage();
+    var now=DateTime.utc(2027,1,1,12);
+    final first=FakeTabApi(TabSessionState(store,clock:()=>now));
+    await t.pumpWidget(AdminApp(api:first));
+    await t.pumpAndSettle();
+    expect(store.value,isNull);
+    await t.enterText(find.byKey(const Key('admin-email')),'admin@example.test');
+    await t.enterText(find.byKey(const Key('admin-password')),'test-only-password');
+    await tapText(t,'Войти');
+    expect(store.value,isNull);
+    await verify(t,'123456');
+    expect(find.text('Сводка с сервера Pingr'),findsOneWidget);
+    expect(store.value,isNotNull);
+    await t.pumpWidget(const SizedBox());
+    now=now.add(const Duration(minutes:10));
+    final restarted=FakeTabApi(TabSessionState(store,clock:()=>now))..gateDelay=Completer<void>();
+    await t.pumpWidget(AdminApp(api:restarted));
+    await t.pump();
+    expect(find.text('Проверяем сессию'),findsOneWidget);
+    expect(find.text('Сводка с сервера Pingr'),findsNothing);
+    expect(store.value,isNull);
+    restarted.gateDelay!.complete();
+    await t.pumpAndSettle();
+    expect(restarted.restoreCalls,1);
+    expect(restarted.gateCalls,1);
+    expect(restarted.loginCalls,0);
+    expect(restarted.tabRemaining,const Duration(minutes:5));
+    expect(find.text('Сводка с сервера Pingr'),findsOneWidget);
+    await t.tap(find.byTooltip('Выйти'));await t.pumpAndSettle();
+    expect(store.value,isNull);
+    expect(find.byKey(const Key('admin-email')),findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    final newTab=FakeTabApi(TabSessionState(store,clock:()=>now));
+    await t.pumpWidget(AdminApp(api:newTab));await t.pumpAndSettle();
+    expect(newTab.restoreCalls,0);
+    expect(find.byKey(const Key('admin-email')),findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets('Revoked allowlist, server expiry, or idle expiry cannot restore data', (t) async {
+    for(final mode in ['denied','expired','idle']) {
+      final store=MemoryTabStorage();
+      var now=DateTime.utc(2027,1,1,12);
+      TabSessionState(store,clock:()=>now).open('synthetic-token');
+      if(mode=='idle') now=now.add(const Duration(minutes:15));
+      final api=FakeTabApi(TabSessionState(store,clock:()=>now))
+        ..allowData=mode!='denied'
+        ..expiredOnServer=mode=='expired';
+      await t.pumpWidget(AdminApp(api:api));await t.pumpAndSettle();
+      expect(find.text('Сводка с сервера Pingr'),findsNothing);
+      expect(store.value,isNull);
+      if(mode=='denied') {
+        expect(find.text('Доступ запрещён'),findsOneWidget);
+        expect(api.gateCalls,1);
+      } else {
+        expect(find.byKey(const Key('admin-email')),findsOneWidget);
+      }
+      expect(api.restoreCalls,mode=='idle'?0:1);
+      await t.pumpWidget(const SizedBox());
+    }
   });
 }

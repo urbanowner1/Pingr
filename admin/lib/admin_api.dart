@@ -16,6 +16,15 @@ abstract interface class AdminApi {
   Stream<void> get revoked;
 }
 
+/// Optional browser session lifecycle. Restore always checks the server;
+/// this interface never grants permissions on its own.
+abstract interface class TabRestorableAdminApi {
+  Future<Overview?> restoreTab();
+  void rememberVerifiedTab();
+  Duration? get tabRemaining;
+  bool touchTab();
+}
+
 class AccessDenied implements Exception {
   const AccessDenied();
 }
