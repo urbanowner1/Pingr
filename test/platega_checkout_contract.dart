@@ -100,5 +100,11 @@ void main() {
   );
   expect(CubePayment.parse({'id': 9}) == null, 'invalid history row');
   expect(formatKopecks(109) == '1,09 ₽', 'fractional display');
+  for (final status in ['succeeded','failed','review','canceled','refunded','expired']) {
+    expect(CubePayment(1,1,100,status).isFinal, 'terminal status stops polling');
+  }
+  for (final status in ['pending','waiting','creating','unknown']) {
+    expect(!CubePayment(1,1,100,status).isFinal, 'unfinished status keeps polling');
+  }
   print('Checkout contract: $assertions checks passed (offline).');
 }

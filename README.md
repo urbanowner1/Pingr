@@ -1,5 +1,3 @@
-# Ryadom / Рядом
+# Pingr
 
-Мессенджер на Flutter для Windows и Android. Ранее Pingr.
-
-Проверка канала записи через MCP.
+Мессенджер на Flutter для Windows, Android и веба.

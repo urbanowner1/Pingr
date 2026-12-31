@@ -120,6 +120,12 @@ class CubePayment {
           );
   }
 
+  /// A confirmed or terminal provider status stops the client poll. It never
+  /// changes the local balance or creates another invoice.
+  bool get isFinal => const {
+    'succeeded', 'failed', 'canceled', 'cancelled', 'expired', 'refunded', 'review',
+  }.contains(status);
+
   String get label => switch (status) {
     'succeeded' => 'Оплачено, кубки начислены',
     'canceled' || 'cancelled' || 'expired' => 'Отменён',

@@ -48,15 +48,23 @@ void main() {
       ]) {
         await tester.ensureVisible(fields.at(item.$1));
         await tester.enterText(fields.at(item.$1), item.$2);
+        await tester.pumpAndSettle();
       }
-      final submit = find.byType(FilledButton);
+      // A focused password field may schedule a delayed show-on-screen scroll
+      // on narrow layouts. Finish that animation before scrolling to submit.
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      final submit = find.byKey(const ValueKey('auth-submit'));
       await tester.ensureVisible(submit);
+      await tester.pumpAndSettle();
+      expect(submit.hitTestable(), findsOneWidget);
       await tester.tap(submit);
       await tester.pumpAndSettle();
-      expect(
-        find.text('Пароль должен содержать минимум 8 символов'),
-        findsOneWidget,
-      );
+      final passwordError = find.text('Пароль должен содержать минимум 8 символов');
+      expect(passwordError, findsOneWidget);
+      await tester.ensureVisible(passwordError);
+      await tester.pumpAndSettle();
+      expect(passwordError.hitTestable(), findsOneWidget);
       expect(
         find.text('От 3 до 24 букв, цифр или _. Кириллица поддерживается.'),
         findsNothing,

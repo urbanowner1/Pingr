@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pingr/app_info.dart';
 
@@ -28,9 +29,20 @@ void main() {
         installer,
         contains(r'DefaultDirName={localappdata}\Programs\Pingr'),
       );
-      expect(installer, contains('AppName=Ryadom'));
+      expect(installer, contains('AppName=Pingr'));
     },
   );
+  test('Visible app metadata uses the single Pingr name', () {
+    expect(pingrName, 'Pingr');
+    final android = File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+    expect(android, contains('android:label="Pingr"'));
+    final manifest = jsonDecode(File('web/manifest.json').readAsStringSync()) as Map;
+    expect(manifest['name'], 'Pingr');
+    expect(manifest['short_name'], 'Pingr');
+    expect(File('web/index.html').readAsStringSync(), contains('<title>Pingr</title>'));
+    expect(File('windows/runner/main.cpp').readAsStringSync(), contains('L"Pingr"'));
+    expect(File('docs/index.html').readAsStringSync(), contains('<title>Pingr —'));
+  });
   test(
     'Android application ID, namespace and launch activity use the requested package',
     () {

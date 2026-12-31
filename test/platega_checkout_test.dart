@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:pingr/data/cloud_store.dart';
@@ -89,7 +90,7 @@ void main() {
     },
   );
 
-  testWidgets('no automatic creation, external launch or client-side credit', (
+  testWidgets('automatic payment checks, no automatic charge, stops on confirmation', (
     tester,
   ) async {
     final order = CubeOrder.custom(1);
@@ -140,23 +141,83 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Получатель: @alice'), findsOneWidget);
     expect((creates, opens, checks), (0, 0, 0));
+    await tester.ensureVisible(find.text('Создать счёт'));
     await tester.tap(find.text('Создать счёт'));
     await tester.pumpAndSettle();
-    expect((creates, opens, checks), (1, 0, 0));
+    await tester.pump();
+    expect((creates, opens, checks), (1, 0, 1));
     expect(find.text('Создать счёт'), findsNothing);
+    expect(find.text('Проверить оплату'), findsNothing);
     expect(find.text('Ожидает подтверждения'), findsOneWidget);
+    expect(find.text('Баланс на сервере: 7 кубков'), findsOneWidget);
+    await tester.ensureVisible(find.text('Перейти к оплате'));
     await tester.tap(find.text('Перейти к оплате'));
     await tester.pumpAndSettle();
-    expect((creates, opens, checks), (1, 1, 0));
+    expect((creates, opens, checks), (1, 1, 1));
     expect(find.text('Оплачено, кубки начислены'), findsNothing);
-    await tester.tap(find.text('Проверить оплату'));
-    await tester.pumpAndSettle();
-    expect(find.text('Баланс на сервере: 7 кубков'), findsOneWidget);
     status = 'succeeded';
-    await tester.tap(find.text('Проверить оплату'));
+    await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
     expect(find.text('Оплачено, кубки начислены'), findsOneWidget);
+    expect(find.text('Баланс на сервере: 8 кубков'), findsOneWidget);
     expect(find.text('Перейти к оплате'), findsNothing);
+    await tester.pump(const Duration(seconds: 20));
     expect((creates, opens, checks), (1, 1, 2));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('slow or failed status requests never overlap and resume checks on return', (tester) async {
+    final order = CubeOrder.custom(1);
+    var checks = 0;
+    var signedIn = true;
+    final delayed = Completer<CubeCheck>();
+    await tester.pumpWidget(MaterialApp(home: Scaffold(
+      body: CubeCheckoutDialog(
+        username: 'alice',
+        order: order,
+        documents: const Text('Правила'),
+        canCheck: () => signedIn,
+        create: () async => CubeCheckout.fromReply({
+          'payment_id': 1,
+          'stars': 1,
+          'amount_rub': 1,
+          'checkout_url': 'https://cash-form.example/payment/1',
+        }, order),
+        check: (_) {
+          checks++;
+          if (checks == 1) return delayed.future;
+          return Future.value((balance: 7, payment: CubePayment(1, 1, 100, 'pending')));
+        },
+      ),
+    )));
+    await tester.ensureVisible(find.text('Создать счёт'));
+    await tester.tap(find.text('Создать счёт'));
+    await tester.pumpAndSettle();
+    await tester.pump();
+    expect(checks, 1);
+    await tester.pump(const Duration(seconds: 15));
+    expect(checks, 1);
+    delayed.completeError(StateError('temporary network error'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Продолжаем проверку автоматически'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(checks, 2);
+    expect(find.text('Баланс на сервере: 7 кубков'), findsOneWidget);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump(const Duration(seconds: 15));
+    expect(checks, 2);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(checks, 3);
+    signedIn = false;
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(checks, 3);
+    expect(find.textContaining('Аккаунт изменился'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 20));
+    expect(checks, 3);
+    await tester.pumpWidget(const SizedBox());
   });
 }

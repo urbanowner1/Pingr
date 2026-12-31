@@ -281,7 +281,7 @@ class _SettingsState extends State<SettingsScreen> {
                 const Divider(indent: 56),
                 ListTile(
                   leading: const Icon(CupertinoIcons.info_circle),
-                  title: const Text('О Pingr / Pingr'),
+                  title: const Text('О Pingr'),
                   subtitle: const Text(
                     'Версия $pingrVersion · сборка $pingrBuild',
                   ),
@@ -406,7 +406,7 @@ class _SettingsWelcome extends StatelessWidget {
             const PingrMark(size: 54),
             const SizedBox(height: 22),
             Text(
-              'Всегда рядом. В твоём стиле.',
+              'Общение в твоём ритме.',
               style: Theme.of(context).textTheme.headlineMedium,
               textAlign: TextAlign.center,
             ),
@@ -913,7 +913,7 @@ class _AboutPingr extends StatelessWidget {
   const _AboutPingr();
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: pingrBar(context, title: const Text('О Pingr / Pingr')),
+    appBar: pingrBar(context, title: const Text('О Pingr')),
     body: bounded(
       ListView(
         padding: const EdgeInsets.all(24),

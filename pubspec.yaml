@@ -1,5 +1,5 @@
 name: pingr
-description: Pingr / Pingr — мессенджер с локальными профилями и облачным режимом Supabase.
+description: Pingr — мессенджер с локальными профилями и облачным режимом Supabase.
 publish_to: none
 version: 1.0.0+21
 environment:

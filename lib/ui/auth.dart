@@ -108,6 +108,7 @@ class _AuthState extends State<AuthScreen> {
             onFieldSubmitted: secret ? (_) => submit() : null,
             decoration: InputDecoration(
               hintText: hint,
+              errorMaxLines: 3,
               prefixIcon: Icon(icon, size: 19),
               suffixIcon: secret
                   ? action(
@@ -377,6 +378,7 @@ class _AuthState extends State<AuthScreen> {
               ),
             ),
           FilledButton(
+            key: const ValueKey('auth-submit'),
             onPressed: busy ? null : submit,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,

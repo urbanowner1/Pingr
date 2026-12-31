@@ -13,7 +13,8 @@ class WebCheckout extends StatefulWidget {
   final String? selectedPack;
   final bool embedded;
   final Future<void> Function()? onWalletRefresh;
-  const WebCheckout({super.key, this.selectedPack, this.embedded = false, this.onWalletRefresh});
+  final Future<CubeCheck> Function(int id)? onCheckPayment;
+  const WebCheckout({super.key, this.selectedPack, this.embedded = false, this.onWalletRefresh, this.onCheckPayment});
 
   @override
   State<WebCheckout> createState() => _WebCheckoutState();
@@ -60,7 +61,7 @@ class _WebCheckoutState extends State<WebCheckout> {
     final user = session.active;
     final store = session.store;
     if (user == null || store is! CloudStore || store.actor != user.id) return;
-    bool sameAccount() => mounted && session.active?.id == user.id && identical(session.store, store);
+    bool sameAccount() => mounted && store.signedIn && store.actor == user.id && session.active?.id == user.id && identical(session.store, store);
     void requireAccount() {
       if (!sameAccount()) throw const FormatException('Аккаунт изменился. Откройте покупку заново.');
     }
@@ -70,6 +71,7 @@ class _WebCheckoutState extends State<WebCheckout> {
       barrierDismissible: false,
       builder: (dialog) => CubeCheckoutDialog(
         username: user.username,
+        canCheck: sameAccount,
         order: order,
         documents: const _Policies(),
         create: () async {
@@ -84,15 +86,20 @@ class _WebCheckoutState extends State<WebCheckout> {
         },
         check: (id) async {
           requireAccount();
+          final delegated = widget.onCheckPayment;
+          if (delegated != null) {
+            final checked = await delegated(id);
+            requireAccount();
+            return checked;
+          }
           final rows = await store.cubePayments(user.id);
+          requireAccount();
           final balance = await store.featureRpc('wallet');
           requireAccount();
           if (balance is! Map || balance['stars'] is! int) {
             throw const FormatException('Не удалось получить баланс');
           }
           final payment = rows.where((row) => row.id == id).firstOrNull;
-          await widget.onWalletRefresh?.call();
-          requireAccount();
           return (balance: balance['stars'] as int, payment: payment);
         },
       ),

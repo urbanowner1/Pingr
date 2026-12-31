@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'cube_checkout_dialog.dart';
 import '../data/platega_checkout.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -29,7 +31,7 @@ class WalletPage extends StatefulWidget {
 }
 
 class _WalletPageState extends State<WalletPage>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final TabController _tabs = TabController(
     length: 6,
     vsync: this,
@@ -42,13 +44,34 @@ class _WalletPageState extends State<WalletPage>
   WalletController? _wallet;
   String? _error;
   bool _busy = false;
+  bool _paymentChecking = false;
+  bool _paymentPaused = false;
+  Timer? _paymentTimer;
+  int? _walletActor;
+  Session? _session;
+  Route<dynamic>? _route;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_wallet != null) return;
-    final store = Scope.of(context).store;
-    if (store is! CloudStore) {
+    final session = Scope.of(context);
+    final store = session.store;
+    final actor = session.active?.id;
+    _session = session;
+    _route = ModalRoute.of(context);
+    if (_wallet != null && identical(_wallet!.cloud, store) && _walletActor == actor) return;
+    _paymentTimer?.cancel();
+    _wallet?.removeListener(_onChange);
+    _wallet?.dispose();
+    _wallet = null;
+    _walletActor = actor;
+    if (store is! CloudStore || actor == null || store.actor != actor) {
       _error = 'Войдите в облачный профиль, чтобы открыть кошелёк';
       return;
     }
@@ -56,16 +79,85 @@ class _WalletPageState extends State<WalletPage>
     _wallet = controller;
     controller.addListener(_onChange);
     controller.refresh().catchError((Object e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted && identical(_wallet, controller)) setState(() => _error = '$e');
     });
   }
 
+  bool _sameAccount(WalletController controller) => mounted &&
+      identical(_wallet, controller) &&
+      identical(_session?.store, controller.cloud) &&
+      _walletActor != null && _session?.active?.id == _walletActor &&
+      controller.cloud.actor == _walletActor && controller.signedIn;
+
+  bool get _hasPending => _wallet?.payments.any((p) =>
+      const {'pending', 'creating', 'waiting'}.contains(p.status)) ?? false;
+
+  void _schedulePayments({bool immediate = false, bool force = false}) {
+    final c = _wallet;
+    if (c == null || !_sameAccount(c) || _paymentPaused ||
+        (!_hasPending && !force) || _paymentChecking || c.loading) {
+      _paymentTimer?.cancel();
+      return;
+    }
+    if (!immediate && (_paymentTimer?.isActive ?? false)) return;
+    _paymentTimer?.cancel();
+    _paymentTimer = Timer(immediate ? Duration.zero : const Duration(seconds: 5), () {
+      _refreshPayments(c, force: force);
+    });
+  }
+
+  Future<void> _refreshPayments(WalletController c, {bool force = false}) async {
+    if (!_sameAccount(c) || _paymentPaused || _paymentChecking) return;
+    if (_route?.isCurrent == false || _busy || c.loading) {
+      _schedulePayments(force: force);
+      return;
+    }
+    if (!_hasPending && !force) return;
+    _paymentChecking = true;
+    try {
+      await c.refreshPaymentState();
+    } catch (_) {
+      // The next paced poll retries an unavailable server without creating
+      // any new order or touching the wallet locally.
+    } finally {
+      _paymentChecking = false;
+      if (mounted) _schedulePayments();
+    }
+  }
+
+  Future<CubeCheck> _checkPayment(int id) async {
+    final c = _wallet;
+    if (c == null || !_sameAccount(c)) {
+      throw const FormatException('Аккаунт изменился');
+    }
+    final result = await c.refreshPaymentState();
+    if (!_sameAccount(c)) throw const FormatException('Аккаунт изменился');
+    return (balance: result.balance, payment: result.payments.where((p) => p.id == id).firstOrNull);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _paymentPaused = state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached;
+    if (_paymentPaused) {
+      _paymentTimer?.cancel();
+    } else if (state == AppLifecycleState.resumed) {
+      _schedulePayments(immediate: true, force: true);
+    }
+  }
+
   void _onChange() {
-    if (mounted) setState(() => _error = null);
+    if (mounted) {
+      setState(() => _error = null);
+      _schedulePayments();
+    }
   }
 
   @override
   void dispose() {
+    _paymentTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _wallet?.removeListener(_onChange);
     _wallet?.dispose();
     _tabs.dispose();
@@ -140,6 +232,15 @@ class _WalletPageState extends State<WalletPage>
                     title: Text(user.displayName),
                     subtitle: Text('@${user.username}'),
                   ),
+                if (widget.webAccount && c != null && c.payments.isNotEmpty)
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.receipt_long_outlined),
+                    title: Text('Заказ №${c.payments.first.id}: ${c.payments.first.label}'),
+                    subtitle: Text('Баланс: ${c.wallet.stars} кубков'
+                        '${_hasPending ? ' · Обновляется автоматически' : ''}'),
+                    onTap: () => _tabs.animateTo(5),
+                  ),
                 if (_error != null)
                   Padding(
                     padding: const EdgeInsets.all(12),
@@ -171,6 +272,7 @@ class _WalletPageState extends State<WalletPage>
                           embedded: true,
                           selectedPack: widget.selectedPack,
                           onWalletRefresh: c?.refresh,
+                          onCheckPayment: c == null ? null : _checkPayment,
                         ),
                         _ShopTab(
                           wallet: c,

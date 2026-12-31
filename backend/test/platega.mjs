@@ -12,7 +12,7 @@ const id='22222222-2222-4222-8222-222222222222',uid='00000000-0000-4000-8000-000
 const env={PLATEGA_ENABLED:'true',PLATEGA_API_KEY:'fake-for-test',PLATEGA_MERCHANT_ID:'merchant-fixture',SUPABASE_URL:'https://test-db.invalid',SUPABASE_SERVICE_ROLE_KEY:'fake-service-role'};
 const opts={'content-type':'application/json'},hdr={'x-merchantid':env.PLATEGA_MERCHANT_ID,'x-secret':env.PLATEGA_API_KEY};
 const req=(data,headers={})=>new Request('https://unit-test.invalid',{method:'POST',headers:{...opts,...headers},body:typeof data==='string'?data:JSON.stringify(data)});
-let providerGets=0,creates=0,claim,remote,staged;const j=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:opts});
+let providerGets=0,creates=0,claim,remote,staged;let providerId=id;const j=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:opts});
 async function mock(url,init){
   if(url===env.SUPABASE_URL+'/auth/v1/user') return init.headers.authorization==='Bearer good'?j({id:uid,email:'buyer@example.com'}):j({},401);
   if(url.startsWith(env.SUPABASE_URL+'/rest/v1/rpc/')){
@@ -24,9 +24,9 @@ async function mock(url,init){
   }
   assert.equal(init.headers['X-Secret'],'fake-for-test');assert.equal(init.headers['X-MerchantId'],'merchant-fixture');assert.equal(init.redirect,'error');
   if(url==='https://api.payplatform.cc/v2/transaction/process'){
-    creates++;staged=JSON.parse(init.body);claim=staged.payload;return j({transactionId:id,redirect:'https://rotating.merchant.example/checkout?form=123'});
+    creates++;staged=JSON.parse(init.body);claim=staged.payload;return j({transactionId:providerId,redirect:'https://rotating.merchant.example/checkout?form=123'});
   }
-  if(url==='https://api.payplatform.cc/transaction/'+id){providerGets++;return j(remote);}
+  if(url==='https://api.payplatform.cc/transaction/'+providerId){providerGets++;return j(remote);}
   throw Error('unapproved network'); // No native fetch or network is ever used.
 }
 const {checkout,webhook}=paymentEndpoints(k=>env[k],mock);
@@ -84,6 +84,35 @@ test('financial JSON preserves cent precision, literal text and strict wrong amo
   assert.equal(p.paidAmount,'1.090000000000000000000000001');assert.equal(p.comissionType,0);assert.equal(p.description,'say "paidAmount":23');
   assert.throws(()=>canonical({...actual(),paidAmount:p.paidAmount},cb(),{payload:claim,amount_rub:1},env.PLATEGA_MERCHANT_ID));
   assert.equal(canonical({...actual(),comissionType:1,paymentDetails:{currency:'RUB',amount:1},paidAmount:1},cb({amount:1}),{payload:claim,amount_rub:1},env.PLATEGA_MERCHANT_ID),'CONFIRMED');
+});
+// Separate orders, simulated real provider fees; no real checkout or live requests.
+test('SBP 1.14−0.14 and crypto 1.05−0.05 each credit exactly one cube, not the gross amount',async()=>{
+  for(const [suffix,method,gross,fee,badFee] of [
+    ['333333333333','SBPQR','1.14','0.14','0.13'],
+    ['444444444444','Crypto','1.05','0.05','0.04'],
+  ]){
+    const before=await book();
+    providerId='22222222-2222-4222-8222-'+suffix;
+    const purchase=await buyer({amount_rub:1});assert.equal(purchase.status,200);
+    const order=await purchase.json();assert.equal(order.amount_rub,1);assert.equal(order.stars,1);
+    const correct={...actual(),id:providerId,paymentMethod:method,paidAmount:gross,comission:fee,paymentDetails:{amount:gross,currency:'RUB'}};
+    const notify=async(amount)=>await webhook(req(cb({id:providerId,amount}),hdr));
+    // Authentic notification is never enough without a valid matching API amount.
+    for(const invalid of [{comission:badFee},{comissionType:1},{paidAmount:'1.00'},{paymentDetails:{amount:gross,currency:'USD'}},{status:'PENDING'}]){
+      remote={...correct,...invalid};
+      assert.equal((await notify(gross)).status,invalid.status==='PENDING'?503:409);
+      assert.equal(await book(),before);
+    }
+    remote=correct;
+    assert.equal((await notify('1.01')).status,409);
+    assert.equal(await book(),before);
+    // Both provider amount representations are accepted after canonical verification.
+    assert.equal((await notify(gross)).status,200);
+    assert.equal((await notify('1.00')).status,200);
+    assert.equal(await book(),before+1);
+    assert.equal(await scalar('select count(*)::int v from pingr_private.wallet_transactions where ref_id=$1',['pay:'+order.payment_id]),1);
+  }
+  providerId=id;
 });
 test('rate limit per profile; unsupported recipient, no external charge and no credits',async()=>{
   const second='00000000-0000-4000-8000-000000000008';

@@ -29,9 +29,12 @@ class WalletController extends ChangeNotifier {
   String? error;
   String? shopError;
   int _refreshVersion = 0;
+  Future<({int balance, List<CubePayment> payments})>? _paymentRead;
+
 
   void _reset() {
     _refreshVersion++;
+    _paymentRead = null;
     loading = false;
     shopError = null;
     wallet = Wallet.empty;
@@ -99,6 +102,53 @@ class WalletController extends ChangeNotifier {
     if (!_disposed && version == _refreshVersion) {
       loading = false;
       notifyListeners();
+    }
+  }
+
+  /// Read only the state affected by a payment. Concurrent checkout/account
+  /// polling shares this request; no client operation can credit a balance.
+  Future<({int balance, List<CubePayment> payments})> refreshPaymentState() async {
+    final actor = cloud.actor;
+    if (_disposed || actor == null || !signedIn) {
+      throw const FormatException('Войдите в облачный профиль');
+    }
+    final existing = _paymentRead;
+    if (existing != null) return existing;
+    if (loading) {
+      // The initial full wallet refresh already reads these same RPCs.
+      // Let the caller's paced retry wait for it rather than overlap.
+      throw const FormatException('Кошелёк загружается');
+    }
+    final version = _refreshVersion;
+    void ensureAccount() {
+      if (_disposed || !signedIn || cloud.actor != actor ||
+          version != _refreshVersion) {
+        throw const FormatException('Состояние кошелька изменилось');
+      }
+    }
+    Future<({int balance, List<CubePayment> payments})> read() async {
+      final rows = await cloud.cubePayments(actor);
+      ensureAccount();
+      final balance = await cloud.featureRpc('wallet');
+      ensureAccount();
+      if (balance is! Map || balance['stars'] is! int) {
+        throw const FormatException('Не удалось получить баланс');
+      }
+      final movements = await cloud.featureRpc('wallet_history', {'p_limit': 50});
+      ensureAccount();
+      if (movements is! List) throw const FormatException('Не удалось получить историю');
+      wallet = Wallet.from(balance);
+      history = movements.map((e) => WalletEntry.from(_map(e))).toList();
+      payments = rows;
+      notifyListeners();
+      return (balance: wallet.stars, payments: rows);
+    }
+    final task = read();
+    _paymentRead = task;
+    try {
+      return await task;
+    } finally {
+      if (identical(_paymentRead, task)) _paymentRead = null;
     }
   }
 

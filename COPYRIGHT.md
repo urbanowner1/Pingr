@@ -1,6 +1,6 @@
-# Ryadom / Рядом — copyright
+# Pingr — copyright
 
-© 2026 urbanowner1 and contributors. Ранее проект назывался Pingr.
+© 2026 urbanowner1 and contributors.
 
 Основной автор и владелец проекта — **urbanowner1**.
 Соавтор клиента и логики — **ChatGPT (OpenAI)**.
