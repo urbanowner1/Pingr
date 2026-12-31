@@ -50,6 +50,11 @@ Exception mfaFailure(Object error, {required bool verifying}) {
   return const AdminFailure('Некорректный ответ при подключении 2FA. Войдите заново перед следующей попыткой. [MFA-RESPONSE]');
 }
 
+/// Keep the pinned SDK call in one place so its HTTP contract can be tested
+/// with a synthetic GoTrue transport. This does not grant admin permissions.
+Future<AuthMFAEnrollResponse> enrollPingrTotp(GoTrueClient auth) =>
+    auth.mfa.enroll(factorType:FactorType.totp,issuer:'Pingr Admin');
+
 /// No service-role key, custom claims or client-side admin permissions.
 /// The database enforces both its own allowlist and AAL2 for every data RPC.
 class SupabaseAdminApi implements AdminApi {
@@ -105,10 +110,7 @@ class SupabaseAdminApi implements AdminApi {
     try {
       // gotrue 2.13.0 requires issuer for TOTP even though the
       // parameter is nullable. Without it the SDK throws before HTTP.
-      final result=await client.auth.mfa.enroll(
-        factorType:FactorType.totp,
-        issuer:'Pingr Admin',
-      );
+      final result=await enrollPingrTotp(client.auth);
       final secret=result.totp?.secret;
       if(secret==null || secret.isEmpty) {
         throw const AdminFailure('Сервер не вернул данные настройки. Войдите заново перед следующей попыткой. [MFA-RESPONSE]');

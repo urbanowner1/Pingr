@@ -9,7 +9,7 @@ import 'package:pingr_admin/supabase_admin_api.dart';
 String jwtPart(Map<String,Object?> value)=>base64Url.encode(utf8.encode(jsonEncode(value))).replaceAll('=','');
 
 void main(){
-  test('Pinned GoTrue sends TOTP enrollment only with explicit issuer, with authenticated precheck',() async{
+  test('Pinned GoTrue sends authenticated TOTP enrollment with explicit issuer',() async{
     final user=<String,Object?>{
       'id':'00000000-0000-4000-8000-000000000001',
       'aud':'authenticated','role':'authenticated',
@@ -22,7 +22,7 @@ void main(){
       'sub':user['id'],'aud':'authenticated','role':'authenticated','aal':'aal1',
       'iat':now,'exp':now+3600,
     })}.synthetic-signature';
-    int prechecks=0,enrollments=0;
+    int enrollments=0;
     bool disabled=false;
     http.Response reply(Object value,{int status=200})=>http.Response(
       jsonEncode(value),status,headers:{'content-type':'application/json'});
@@ -34,10 +34,6 @@ void main(){
           'refresh_token':'synthetic-refresh','user':user});
       }
       expect(request.headers.values,contains('Bearer $token'));
-      if(path=='/rest/v1/rpc/pingr_admin_can_enroll'){
-        prechecks++;
-        return reply(true);
-      }
       if(path=='/auth/v1/user') return reply(user);
       if(path=='/auth/v1/factors'){
         enrollments++;
@@ -59,20 +55,23 @@ void main(){
     final client=SupabaseClient('https://synthetic.supabase.co','sb_publishable_fake',
       httpClient:transport,authOptions:const AuthClientOptions(autoRefreshToken:false));
     addTearDown(()=>client.dispose());
-    final api=SupabaseAdminApi(client);
-    expect(await api.signIn('synthetic@example.test','synthetic-password'),isEmpty);
-    final enrollment=await api.enrollTotp();
+    // Authenticate only against the synthetic MockClient. AdminApi's
+    // allowlist and AAL2 gate are covered by the existing widget tests.
+    await client.auth.signInWithPassword(email:'synthetic@example.test',password:'synthetic-password');
+    final enrollment=await enrollPingrTotp(client.auth);
     expect(enrollment.id,'synthetic-factor');
-    expect(enrollment.secret,'TESTONLYSECRET');
+    expect(enrollment.totp?.secret,'TESTONLYSECRET');
     expect(enrollments,1);
-    expect(prechecks,2);
 
     disabled=true;
-    await expectLater(api.enrollTotp(),throwsA(
+    Future<void> failedEnrollment() async {
+      try {await enrollPingrTotp(client.auth);}
+      catch(error) {throw mfaFailure(error,verifying:false);}
+    }
+    await expectLater(failedEnrollment(),throwsA(
       isA<AdminFailure>().having((e)=>e.message,'safe reason',contains('[MFA-ENROLL-DISABLED]'))
         .having((e)=>e.message,'no raw server text',isNot(contains('synthetic raw response')))));
     expect(enrollments,2);
-    expect(prechecks,3);
   });
 
   test('MFA diagnostics never echo raw SDK messages, values or unknown codes',(){
