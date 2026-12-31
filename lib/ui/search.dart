@@ -138,7 +138,7 @@ class _SearchPaneState extends State<SearchPane> {
         if (target.chat != null && target.chat!.isSelf == false)
           PublicProfileBadge(target.chat!.peerId)
         else if (target.user != null && !recent)
-          ProfileBadgeMark(target.user!.badge),
+          ProfileIdentityMark(target.user!.identity),
         if (target.isBot) const BotBadge(),
       ],
     ),
@@ -152,22 +152,25 @@ class _SearchPaneState extends State<SearchPane> {
       overflow: TextOverflow.ellipsis,
     ),
     onTap: opening ? null : () => pick(target),
-    trailing: recent
-        ? IconButton(
-            tooltip: 'Убрать из недавних',
-            icon: const Icon(CupertinoIcons.xmark, size: 16),
-            onPressed: () async {
-              final s = Scope.of(context);
-              await s.setOption(
-                'recentSearches',
-                recentSearches(s)
-                    .where((v) => v.key != target.key)
-                    .map((v) => v.toMap())
-                    .toList(),
-              );
-              if (mounted) setState(() {});
-            },
-          )
+    trailing: target.user != null || recent
+        ? Row(mainAxisSize: MainAxisSize.min, children: [
+            if (target.user != null)
+              IconButton(tooltip: 'Открыть профиль',
+                icon: const Icon(CupertinoIcons.person_crop_circle),
+                onPressed: () => showProfileSummary(context, target.user!)),
+            if (recent)
+              IconButton(
+                tooltip: 'Убрать из недавних',
+                icon: const Icon(CupertinoIcons.xmark, size: 16),
+                onPressed: () async {
+                  final s = Scope.of(context);
+                  await s.setOption('recentSearches', recentSearches(s)
+                      .where((v) => v.key != target.key)
+                      .map((v) => v.toMap()).toList());
+                  if (mounted) setState(() {});
+                },
+              ),
+          ])
         : null,
   );
   Widget heading(String text, {bool clear = false}) => Padding(

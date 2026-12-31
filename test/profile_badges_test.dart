@@ -23,6 +23,29 @@ Map<String, Object?> person(int id, {String badge = 'none'}) => {
 };
 
 void main() {
+  testWidgets('large profile renders only trusted status and fits narrow widths', (t) async {
+    final raw = {...person(9, badge: 'verified'), 'display_name': 'Extremely Long Test Profile With A Long Display Name', 'is_admin_label': true, 'premium': true};
+    final user = User.fromServer(raw);
+    for (final width in [260.0, 320.0, 520.0]) {
+      await t.pumpWidget(MaterialApp(home: Center(child: SizedBox(width: width,
+        child: ProfileIdentityCard(user: user, identity: user.identity)))));
+      expect(find.text('Админ'), findsOneWidget);
+      expect(find.text('Premium'), findsOneWidget);
+      expect(find.byIcon(Icons.verified_rounded), findsOneWidget);
+      expect(find.text('@person9'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    }
+    final local = User.from(raw);
+    await t.pumpWidget(MaterialApp(home: ProfileIdentityCard(user: local, identity: local.identity)));
+    expect(find.text('Админ'), findsNothing);
+    expect(find.text('Premium'), findsNothing);
+    final scam = User.fromServer({...raw, 'badge':'scam'});
+    await t.pumpWidget(MaterialApp(home: ProfileIdentityCard(user: scam, identity: scam.identity)));
+    expect(find.text('SCAM'), findsOneWidget);
+    expect(find.text('Админ'), findsNothing);
+    expect(find.byIcon(Icons.verified_rounded), findsNothing);
+  });
+
   test(
     'only authenticated profile rows or requested batch IDs assert a badge',
     () {

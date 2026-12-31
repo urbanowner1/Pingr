@@ -33,8 +33,14 @@ Future<void> main() async {
     'ambiguous claims rejected',
   );
 
-  final calls = <List<int>>[], observed = <int, ProfileBadge>{};
-  final listeners = <int, void Function(ProfileBadge)>{};
+  final staff = {...raw, 'is_admin_label': true, 'premium': true};
+  check(User.from(staff).identity == emptyProfileIdentity, 'local staff and premium are ignored');
+  check(User.fromServer(staff).identity.isAdmin && User.fromServer(staff).identity.premium, 'server fields strictly parsed');
+  check(!parseProfileIdentity({...staff, 'badge': 'scam'}).isAdmin, 'SCAM suppresses staff');
+  check(!parseProfileIdentity({'is_admin_label': 'true', 'premium': 1}).isAdmin && !parseProfileIdentity({'premium': 1}).premium, 'non-booleans ignored');
+  check(parseProfileIdentities([42], [{'user_id':42, 'badge':'verified','is_admin_label':true,'premium':true}])[42]?.isAdmin == true, 'bounded response includes staff');
+  final calls = <List<int>>[], observed = <int, ProfileIdentity>{};
+  final listeners = <int, void Function(ProfileIdentity)>{};
   final first = Completer<Object?>();
   final d = ProfileBadgeDirectory((ids) async {
     calls.add([...ids]);
@@ -47,7 +53,7 @@ Future<void> main() async {
   for (int id = 1; id <= 201; id++) {
     final listener = listeners[id] = (badge) => observed[id] = badge;
     check(
-      d.watch(id, listener) == ProfileBadge.none,
+      d.watch(id, listener) == emptyProfileIdentity,
       'no mark before response',
     );
   }
@@ -64,8 +70,8 @@ Future<void> main() async {
   );
   check(
     !observed.containsKey(1) &&
-        observed[2] == ProfileBadge.verified &&
-        observed[201] == ProfileBadge.scam,
+        observed[2]?.badge == ProfileBadge.verified &&
+        observed[201]?.badge == ProfileBadge.scam,
     'late response scoped per mounted id',
   );
   for (final entry in listeners.entries) {
@@ -73,7 +79,7 @@ Future<void> main() async {
   }
 
   int n = 0;
-  final at = <ProfileBadge>[], changes = Completer<void>();
+  final at = <ProfileIdentity>[], changes = Completer<void>();
   final d2 = ProfileBadgeDirectory((ids) async {
     n++;
     if (n == 1)
@@ -83,7 +89,7 @@ Future<void> main() async {
     if (n == 2) throw StateError('offline');
     return [];
   }, interval: const Duration(milliseconds: 5));
-  void listener(ProfileBadge b) {
+  void listener(ProfileIdentity b) {
     at.add(b);
     if (at.length == 2) changes.complete();
   }
@@ -91,7 +97,7 @@ Future<void> main() async {
   d2.watch(42, listener);
   await changes.future.timeout(const Duration(seconds: 2));
   check(
-    at.first == ProfileBadge.scam && at.last == ProfileBadge.none,
+    at.first.badge == ProfileBadge.scam && at.last == emptyProfileIdentity,
     'failure clears previous mark',
   );
   d2.release(42, listener);

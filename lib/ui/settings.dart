@@ -97,56 +97,25 @@ class _SettingsState extends State<SettingsScreen> {
   }
 
   Widget profile() {
-    final user = Scope.of(context).active!,
-        scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(Scope.of(context).appearance.card),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [scheme.primaryContainer, scheme.surfaceContainer],
-        ),
-        border: Border.all(
-          color: scheme.outlineVariant.withValues(alpha: .65),
-          width: .7,
-        ),
-      ),
-      child: Row(
-        children: [
-          Avatar(user: user, size: 50),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                NameWithBadge(
-                  name: user.displayName,
-                  badge: PublicProfileBadge(user.id),
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '@${user.username}',
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: scheme.primary, fontSize: 12),
-                ),
-              ],
-            ),
-          ),
-          action('Скопировать имя', CupertinoIcons.doc_on_doc, () async {
-            await Clipboard.setData(ClipboardData(text: '@${user.username}'));
-            if (mounted)
-              ScaffoldMessenger.of(context).showSnackBar(
+    final user = Scope.of(context).active!;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ProfileIdentityCard(user: user),
+        Align(
+          alignment: Alignment.center,
+          child: TextButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: '@${user.username}'));
+              if (mounted) ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(content: Text('Имя пользователя скопировано')),
               );
-          }),
-        ],
-      ),
+            },
+            icon: const Icon(CupertinoIcons.doc_on_doc, size: 16),
+            label: const Text('Копировать имя пользователя'),
+          ),
+        ),
+      ],
     );
   }
 

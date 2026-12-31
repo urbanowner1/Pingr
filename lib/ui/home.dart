@@ -28,7 +28,7 @@ Future<void> accounts(BuildContext context) async {
             ListTile(
               leading: Avatar(user: u),
               title: NameWithBadge(name: u.displayName,
-                  badge: u.id == s.active?.id ? PublicProfileBadge(u.id) : ProfileBadgeMark(u.badge)),
+                  badge: u.id == s.active?.id ? PublicProfileBadge(u.id) : ProfileIdentityMark(u.identity)),
               subtitle: Text('@${u.username}'),
               trailing: u.id == s.active?.id
                   ? const Icon(CupertinoIcons.checkmark)
@@ -352,7 +352,10 @@ class _HomeState extends State<HomeScreen> {
               child: Row(
                 children: [
                   if (a.showAvatars) ...[
-                    Avatar(
+                    GestureDetector(
+                      onTap: users[chat.peerId] == null ? null
+                          : () => showProfileSummary(context, users[chat.peerId]!),
+                      child: Avatar(
                       saved: chat.isSelf,
                       user: users[chat.peerId],
                       size: a.avatarSize,
@@ -361,6 +364,7 @@ class _HomeState extends State<HomeScreen> {
                           !chat.isSelf &&
                           !chat.isBot &&
                           session.online(chat.peerId),
+                    ),
                     ),
                     const SizedBox(width: 13),
                   ],

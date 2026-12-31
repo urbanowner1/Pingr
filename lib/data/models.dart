@@ -8,6 +8,19 @@ ProfileBadge parseProfileBadge(Object? raw) => switch (raw) {
   _ => ProfileBadge.none,
 };
 
+/// Public cosmetic assertions only (never authorization).
+typedef ProfileIdentity = ({ProfileBadge badge, bool isAdmin, bool premium});
+const emptyProfileIdentity = (badge: ProfileBadge.none, isAdmin: false, premium: false);
+
+ProfileIdentity parseProfileIdentity(Map value) {
+  final badge = parseProfileBadge(value['badge']);
+  return (
+    badge: badge,
+    isAdmin: badge != ProfileBadge.scam && value['is_admin_label'] == true,
+    premium: value['premium'] == true,
+  );
+}
+
 typedef RowData = Map<String, Object?>;
 
 /// One button of an inline keyboard under a bot message.
@@ -105,10 +118,12 @@ class User {
   final int id;
   final bool isBot;
   final String email, username, displayName, avatarPath;
-  final ProfileBadge badge;
-  // A local row or saved search cannot assert trust, even if it has a badge key.
-  User.fromServer(RowData r) : this.from(r, badge: parseProfileBadge(r['badge']));
-  User.from(RowData r, {this.badge = ProfileBadge.none})
+  final ProfileIdentity identity;
+  ProfileBadge get badge => identity.badge;
+  // Saved or local rows cannot assert these public labels.
+  User.fromServer(RowData r) : this._(r, parseProfileIdentity(r));
+  User.from(RowData r) : this._(r, emptyProfileIdentity);
+  User._(RowData r, this.identity)
     : isBot = r['is_bot'] == true || r['is_bot'] == 1,
       id = r['id'] as int,
       email = r['email'] as String,
