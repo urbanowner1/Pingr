@@ -181,7 +181,7 @@ class CloudStore extends ChatStore {
 
   Future<User> validateSession() async {
     final row = Map<String, Object?>.from(await _rpc('me') as Map);
-    final user = User.from({...row, 'email': _email});
+    final user = User.fromServer({...row, 'email': _email});
     if (_actor != user.id)
       throw const FormatException('Профиль сеанса изменился');
     _user = user;
@@ -422,7 +422,7 @@ class CloudStore extends ChatStore {
     _tokens(data);
     try {
       final row = Map<String, Object?>.from(await _rpc('me') as Map);
-      final user = User.from({...row, 'email': _email});
+      final user = User.fromServer({...row, 'email': _email});
       _actor = user.id;
       _user = user;
       if (sessions != null) await sessions!.remember(_authId!, _refresh!, user);
@@ -477,7 +477,7 @@ class CloudStore extends ChatStore {
 
   List<User> _people(dynamic rows) {
     final values = (rows as List)
-        .map((v) => User.from(Map<String, Object?>.from(v as Map)))
+        .map((v) => User.fromServer(Map<String, Object?>.from(v as Map)))
         .toList();
     return values;
   }

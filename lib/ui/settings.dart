@@ -9,6 +9,7 @@ import 'device_settings.dart';
 import 'preference_catalog.dart';
 import 'wallet.dart';
 import 'shared.dart';
+import 'profile_badge.dart';
 import 'brand_footer.dart';
 import 'motion.dart';
 
@@ -121,10 +122,9 @@ class _SettingsState extends State<SettingsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  user.displayName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                NameWithBadge(
+                  name: user.displayName,
+                  badge: PublicProfileBadge(user.id),
                   style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w700,

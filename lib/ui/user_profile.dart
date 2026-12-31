@@ -2,8 +2,10 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../data/models.dart';
+import '../data/cloud_store.dart';
 import '../data/session.dart';
 import 'shared.dart';
+import 'profile_badge.dart';
 import 'wallet.dart';
 
 Future<void> showPingrProfile(
@@ -12,6 +14,23 @@ Future<void> showPingrProfile(
   Future<void> Function()? onChat,
 }) async {
   final session = Scope.of(context);
+  // Recents intentionally contain no badge. Match the current, authorized
+  // directory record by immutable ID as well as username before displaying one.
+  final store = session.store, viewer = session.active?.id;
+  Future<ProfileBadge> currentBadge() async {
+    if (store is! CloudStore || viewer == null || viewer != store.actor) return ProfileBadge.none;
+    try {
+      final rows = await store.findUsers(user.username);
+      if (!identical(session.store, store) || viewer != session.active?.id || viewer != store.actor) {
+        return ProfileBadge.none;
+      }
+      return rows.where((u) => u.id == user.id && u.username.toLowerCase() == user.username.toLowerCase())
+          .firstOrNull?.badge ?? ProfileBadge.none;
+    } catch (_) {
+      return ProfileBadge.none;
+    }
+  }
+  final badge = currentBadge();
   final canGift = session.active?.id != user.id && session.store.isCloud && !user.isBot;
   final choice = await showModalBottomSheet<String>(
     context: context,
@@ -24,8 +43,11 @@ Future<void> showPingrProfile(
         children: [
           Center(child: Avatar(user: user, size: 72)),
           const SizedBox(height: 12),
-          Text(user.displayName, textAlign: TextAlign.center,
-              style: Theme.of(sheet).textTheme.titleLarge),
+          NameWithBadge(name: user.displayName, center: true,
+              badge: FutureBuilder<ProfileBadge>(
+                future: badge, initialData: user.badge,
+                builder: (_, state) => ProfileBadgeMark(state.data ?? ProfileBadge.none),
+              ), style: Theme.of(sheet).textTheme.titleLarge),
           Center(
             child: TextButton.icon(
               onPressed: () async {

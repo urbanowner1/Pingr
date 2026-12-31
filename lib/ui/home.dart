@@ -8,6 +8,7 @@ import 'auth.dart';
 import 'dialog.dart';
 import 'settings.dart';
 import 'shared.dart';
+import 'profile_badge.dart';
 import 'user_profile.dart';
 import 'motion.dart';
 import 'search.dart';
@@ -27,7 +28,8 @@ Future<void> accounts(BuildContext context) async {
           for (final u in s.unlocked.values)
             ListTile(
               leading: Avatar(user: u),
-              title: Text(u.displayName),
+              title: NameWithBadge(name: u.displayName,
+                  badge: u.id == s.active?.id ? PublicProfileBadge(u.id) : ProfileBadgeMark(u.badge)),
               subtitle: Text('@${u.username}'),
               trailing: u.id == s.active?.id
                   ? const Icon(CupertinoIcons.checkmark)
@@ -412,10 +414,9 @@ class _HomeState extends State<HomeScreen> {
                         Row(
                           children: [
                             Expanded(
-                              child: Text(
-                                chat.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                              child: NameWithBadge(
+                                name: chat.title,
+                                badge: chat.isSelf ? null : PublicProfileBadge(chat.peerId),
                                 style: const TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w600,
@@ -673,10 +674,9 @@ class _HomeState extends State<HomeScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              user.displayName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                            NameWithBadge(
+                              name: user.displayName,
+                              badge: PublicProfileBadge(user.id),
                               style: const TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,

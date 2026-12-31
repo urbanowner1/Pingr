@@ -1,5 +1,13 @@
 import 'dart:convert';
 
+enum ProfileBadge { none, verified, scam }
+
+ProfileBadge parseProfileBadge(Object? raw) => switch (raw) {
+  'verified' => ProfileBadge.verified,
+  'scam' => ProfileBadge.scam,
+  _ => ProfileBadge.none,
+};
+
 typedef RowData = Map<String, Object?>;
 
 /// One button of an inline keyboard under a bot message.
@@ -97,7 +105,10 @@ class User {
   final int id;
   final bool isBot;
   final String email, username, displayName, avatarPath;
-  User.from(RowData r)
+  final ProfileBadge badge;
+  // A local row or saved search cannot assert trust, even if it has a badge key.
+  User.fromServer(RowData r) : this.from(r, badge: parseProfileBadge(r['badge']));
+  User.from(RowData r, {this.badge = ProfileBadge.none})
     : isBot = r['is_bot'] == true || r['is_bot'] == 1,
       id = r['id'] as int,
       email = r['email'] as String,
