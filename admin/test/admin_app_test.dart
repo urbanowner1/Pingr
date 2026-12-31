@@ -116,7 +116,7 @@ class FakeTabApi extends FakeApi implements TabRestorableAdminApi {
     if(delay!=null) await delay.future;
     if(expiredOnServer) throw const SessionExpired();
     verified=true;
-    final data=await overview();
+    final data=await super.overview();
     if(!tab.open('synthetic-rotated-token',previous:prior)) throw const SessionExpired();
     return data;
   }
